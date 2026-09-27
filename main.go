@@ -1,6 +1,10 @@
 package main
 
-func main() {
+var folders = map[string]map[string]string{}
 
-	Discord()
+const backupPath = "backups_test"
+
+func main() {
+	Backup()
+	Upload()
 }

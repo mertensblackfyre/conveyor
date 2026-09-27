@@ -1,2 +1,4 @@
 .env*.local
 .env
+backups_test
+credentials.json
