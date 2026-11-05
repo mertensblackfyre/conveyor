@@ -2,3 +2,4 @@
 .env
 backups_test
 credentials.json
+config.toml

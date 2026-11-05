@@ -1,10 +1,22 @@
 package main
 
-var folders = map[string]map[string]string{}
+import "fmt"
 
 const backupPath = "backups_test"
 
 func main() {
-	Backup()
-	Upload()
+
+	config, err := LoadConfig("config.toml")
+	if err != nil {
+		fmt.Println(err)
+	}
+
+	fmt.Printf("%s/%s -> %s\n", config.Mega.Email, config.Mega.Password)
+	for category, entries := range config.Folders {
+		for name, path := range entries {
+			fmt.Printf("%s/%s -> %s\n", category, name, path)
+		}
+	}
+
+	//Backup()
 }
