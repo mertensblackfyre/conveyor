@@ -3,8 +3,16 @@ let
   pkgs = import <nixpkgs> {};
 in
   pkgs.mkShell {
-    packages = [
-     pkgs.go
-];
-  }
+    nativeBuildInputs = with pkgs; [
+      gcc
+      cmake
+      ninja
+      pkg-config
+      gdb
+    ];
 
+    buildInputs = with pkgs; [
+      fmt
+      tomlplusplus
+    ];
+  }

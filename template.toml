@@ -5,13 +5,3 @@
 /.../
 [folders.other]
 /.../
-
-
-[mega]
-email = "you@example.com"
-password = "secret"
-
-[google]
-client_id = "xxx.apps.googleusercontent.com"
-client_secret = "yyy"
-refresh_token = "zzz"
