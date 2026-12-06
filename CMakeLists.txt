@@ -8,10 +8,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(logalter CONFIG REQUIRED)
 find_package(fmt CONFIG REQUIRED)
 find_package(tomlplusplus CONFIG REQUIRED)
+find_package(LibArchive REQUIRED)
 
 add_executable(conveyor
     src/main.cc
-    src/backup.cc
 )
 
 
@@ -21,6 +21,7 @@ target_link_libraries(conveyor PRIVATE
     logalter::logalter
     fmt::fmt
     tomlplusplus::tomlplusplus
+    LibArchive::LibArchive
 )
 
 target_compile_options(conveyor PRIVATE

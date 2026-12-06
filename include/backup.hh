@@ -8,6 +8,7 @@
 #include <fmt/format.h>
 #include <logger.hpp>
 #include <string>
+#include <unordered_map>
 
 class Backup {
 
@@ -32,7 +33,12 @@ private:
   }
 
 public:
-  inline int backup(const std::string &output);
+  inline int
+  backup(const std::string &output,
+         std::unordered_map<std::string,
+                            std::unordered_map<std::string, std::string>>
+             folders);
+  // inline int backup(const std::string &output);
 };
 
 std::string Backup::home_path(const std::string &path) {
@@ -216,7 +222,12 @@ int Backup::archive(const std::string &output, const std::string &path,
   return EXIT_SUCCESS;
 };
 
-int Backup::backup(const std::string &output) {
+int Backup::backup(
+    const std::string &output,
+    std::unordered_map<std::string,
+                       std::unordered_map<std::string, std::string>>
+        folders) {
+
   create_dir(output);
   std::string date = get_curr_date();
 
@@ -227,6 +238,7 @@ int Backup::backup(const std::string &output) {
       std::filesystem::path app = category / (date + "-" + app_name);
       create_dir(app.string());
       move(home_path(path), app.string());
+      archive(home_path(path), app.string());
     }
   }
   return EXIT_SUCCESS;

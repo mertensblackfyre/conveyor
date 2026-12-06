@@ -1,12 +1,12 @@
-#include <fmt/base.h>
-#include <fmt/core.h>
-#include <fmt/ostream.h>
-#include <fmt/std.h>
-#include <string>
-#include <toml++/toml.hpp>
 
-
+#include "../include/backup.hh"
+#include "../include/config.hh"
 
 int main() {
-   std::string i = "tmp";
+
+  Config::set_instance("config.toml");
+  auto folders = Config::get_instance();
+
+  Backup backup;
+  backup.backup("tmp", folders);
 }

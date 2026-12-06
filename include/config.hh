@@ -1,4 +1,5 @@
 #pragma once
+#include "log.hh"
 #include <cstdlib>
 #include <fmt/base.h>
 #include <fmt/core.h>
@@ -26,11 +27,13 @@ public:
 };
 inline int Config::read_config() {
   toml::table tbl;
+  std::string log_message;
 
   try {
     tbl = toml::parse_file(file_name__);
   } catch (const toml::parse_error &err) {
-    fmt::println("parsing failed: {}", err.what());
+    console_log(logalter::LogLevel::ERROR,
+                fmt::format("parsing failed: {}", err.what()));
     return EXIT_FAILURE;
   }
 
