@@ -1,0 +1,62 @@
+#pragma once
+#include <cstdlib>
+#include <fmt/base.h>
+#include <fmt/core.h>
+#include <fmt/ostream.h>
+#include <fmt/std.h>
+#include <string>
+#include <toml++/toml.hpp>
+#include <unordered_map>
+#include <utility>
+
+class Config {
+
+private:
+  using map_str =
+      std::unordered_map<std::string,
+                         std::unordered_map<std::string, std::string>>;
+  Config() = default;
+  inline static int read_config();
+  inline static std::string file_name__ = "";
+  inline static map_str target_map = {};
+
+public:
+  static inline bool set_instance(const std::string &file_name);
+  static inline auto get_instance() -> const map_str &;
+};
+inline int Config::read_config() {
+  toml::table tbl;
+
+  try {
+    tbl = toml::parse_file(file_name__);
+  } catch (const toml::parse_error &err) {
+    fmt::println("parsing failed: {}", err.what());
+    return EXIT_FAILURE;
+  }
+
+  if (toml::table *apps = tbl["folders"].as_table()) {
+    for (auto &&[app_name, app_node] : *apps) {
+      if (toml::table *app_tbl = app_node.as_table()) {
+        std::unordered_map<std::string, std::string> path_name;
+        for (auto &&[key, val] : *app_tbl) {
+          path_name.emplace(std::string(key.str()), val.value_or(""));
+        }
+        target_map.emplace(std::string(app_name.str()), std::move(path_name));
+      }
+    }
+  }
+  return EXIT_SUCCESS;
+}
+
+inline auto Config::get_instance() -> const map_str & { return target_map; }
+
+inline bool Config::set_instance(const std::string &file_name) {
+  if (file_name__.empty()) {
+    file_name__ = file_name;
+  }
+  if (read_config() == EXIT_FAILURE) {
+    file_name__.clear();
+    return false;
+  }
+  return true;
+}

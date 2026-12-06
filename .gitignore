@@ -5,3 +5,4 @@ credentials.json
 config.toml
 a.out
 backup*
+build
