@@ -8,5 +8,5 @@
 
 
 int main() {
-   std::string i = "__backup";
+   std::string i = "tmp";
 }

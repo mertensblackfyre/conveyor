@@ -4,5 +4,5 @@ backups_test
 credentials.json
 config.toml
 a.out
-backup*
 build
+tmp
