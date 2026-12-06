@@ -124,7 +124,7 @@ int Backup::move(const std::string &src, const std::string &dest) {
       return EXIT_FAILURE;
     }
     log_message = fmt::format("file {} copied successfully", src);
-    console_log(logalter::LogLevel::ERROR, log_message);
+    console_log(logalter::LogLevel::INFO, log_message);
     return EXIT_SUCCESS;
   }
 
@@ -139,7 +139,7 @@ int Backup::move(const std::string &src, const std::string &dest) {
       return EXIT_FAILURE;
     }
     log_message = fmt::format("directory {} copied successfully", src);
-    console_log(logalter::LogLevel::ERROR, log_message);
+    console_log(logalter::LogLevel::INFO, log_message);
     return EXIT_SUCCESS;
   }
 

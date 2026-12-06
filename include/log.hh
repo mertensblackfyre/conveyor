@@ -1,8 +1,10 @@
+// log.h
 #pragma once
 
 #include "logger.hpp"
 #include "logger_console.hpp"
 #include "logger_file.hpp"
+#include <string>
 
 inline logalter::LoggerConsole &console_sink() {
   static logalter::LoggerConsole instance;
@@ -14,11 +16,13 @@ inline logalter::LoggerFile &file_sink() {
   return instance;
 }
 
-inline void console_log(logalter::LogLevel level, std::string msg,
-                        bool logfile = false) {
-  console_sink().log(msg, level, __FILE__, __LINE__);
-
-  if (logfile == true) {
-    file_sink().log(msg, level, __FILE__, __LINE__);
+inline void log_at(logalter::LogLevel level, const std::string &msg,
+                   const char *file, int line, bool logfile = false) {
+  console_sink().log(msg, level, file, line);
+  if (logfile) {
+    file_sink().log(msg, level, file, line);
   }
 }
+
+#define console_log(level, msg, ...)                                           \
+  log_at((level), (msg), __FILE__, __LINE__, ##__VA_ARGS__)

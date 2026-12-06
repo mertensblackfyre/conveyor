@@ -54,12 +54,19 @@ inline int Config::read_config() {
 inline auto Config::get_instance() -> const map_str & { return target_map; }
 
 inline bool Config::set_instance(const std::string &file_name) {
-  if (file_name__.empty()) {
-    file_name__ = file_name;
+  if (file_name.empty()) {
+    console_log(logalter::LogLevel::ERROR, "Config file path is empty");
+    return false;
   }
+
+  file_name__ = file_name;
+
   if (read_config() == EXIT_FAILURE) {
+    console_log(logalter::LogLevel::ERROR,
+                fmt::format("Failed to load config from: {}", file_name__));
     file_name__.clear();
     return false;
   }
+
   return true;
 }

@@ -4,7 +4,7 @@
 
 int main() {
 
-  Config::set_instance("config.toml");
+  Config::set_instance("../config.toml");
   auto folders = Config::get_instance();
 
   Backup backup;
