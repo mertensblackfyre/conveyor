@@ -5,22 +5,25 @@
 #include <archive_entry.h>
 #include <cstdlib>
 #include <filesystem>
+#include <fmt/base.h>
 #include <fmt/format.h>
 #include <logger.hpp>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 class Backup {
 
 private:
   inline std::string home_path(const std::string &path);
   inline std::string get_curr_date();
-  inline int move(const std::string &src, const std::string &dest);
+  inline int copy(const std::string &src, const std::string &dest);
   inline int create_dir(const std::string &dir_name);
+  inline int clean(const std::string &path);
   inline int archive(const std::string &output, const std::string &path,
                      int compression_level);
   inline void check_archive(int status, const std::string &context,
-                            const ::std::string &a) {
+                            const char *a) {
 
     std::string log_message = "";
     if (status < ARCHIVE_OK) {
@@ -30,7 +33,26 @@ private:
         console_log(logalter::LogLevel::CRITICAL, "fatal libarchive error");
       }
     };
-  }
+  };
+  inline std::string shorten_path_tail(const std::filesystem::path &p,
+                                       std::size_t keep_parts = 2) {
+    if (p.empty() || keep_parts == 0)
+      return p.string();
+
+    std::vector<std::filesystem::path> parts;
+    for (const auto &part : p)
+      if (part != "/" && part != ".")
+        parts.push_back(part);
+
+    if (parts.size() <= keep_parts)
+      return p.lexically_normal().string();
+
+    std::filesystem::path shortened;
+    for (std::size_t i = parts.size() - keep_parts; i < parts.size(); ++i)
+      shortened /= parts[i];
+
+    return (".../" + shortened.generic_string());
+  };
 
 public:
   inline int
@@ -85,22 +107,28 @@ int Backup::create_dir(const std::string &dir_name) {
   return EXIT_SUCCESS;
 }
 
-int Backup::move(const std::string &src, const std::string &dest) {
+int Backup::copy(const std::string &src, const std::string &dest) {
 
   std::string log_message = "";
+  if (src.empty() || dest.empty()) {
+    std::string message = fmt::format("src and dest path are empty ", src);
+    console_log(logalter::LogLevel::ERROR, message);
+    return EXIT_FAILURE;
+  }
+
   std::filesystem::path src_path(src);
   std::filesystem::path dest_path(dest);
 
   if (!std::filesystem::exists(src_path)) {
-    std::string message =
-        fmt::format("error copying files: {} does not exist", src);
+    std::string message = fmt::format("error copying files: {} does not exist",
+                                      shorten_path_tail(src));
 
     console_log(logalter::LogLevel::ERROR, message);
     return EXIT_FAILURE;
   }
   if (!std::filesystem::exists(dest_path)) {
-    std::string message =
-        fmt::format("error copying files: {} does not exist", dest);
+    std::string message = fmt::format("error copying files: {} does not exist",
+                                      shorten_path_tail(dest));
 
     console_log(logalter::LogLevel::ERROR, message);
     return EXIT_FAILURE;
@@ -118,12 +146,13 @@ int Backup::move(const std::string &src, const std::string &dest) {
         std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) {
 
-      std::string message =
-          fmt::format("error copying {}: {}", src, ec.message());
+      std::string message = fmt::format("error copying {}: {}",
+                                        shorten_path_tail(src), ec.message());
       console_log(logalter::LogLevel::ERROR, message);
       return EXIT_FAILURE;
     }
-    log_message = fmt::format("file {} copied successfully", src);
+    log_message =
+        fmt::format("file {} copied successfully", shorten_path_tail(src));
     console_log(logalter::LogLevel::INFO, log_message);
     return EXIT_SUCCESS;
   }
@@ -134,16 +163,19 @@ int Backup::move(const std::string &src, const std::string &dest) {
                               std::filesystem::copy_options::overwrite_existing,
                           ec);
     if (ec) {
-      log_message = fmt::format("error copying {}: {}", src, ec.message());
+      log_message = fmt::format("error copying {}: {}", shorten_path_tail(src),
+                                ec.message());
       console_log(logalter::LogLevel::ERROR, log_message);
       return EXIT_FAILURE;
     }
-    log_message = fmt::format("directory {} copied successfully", src);
+    log_message =
+        fmt::format("directory {} copied successfully", shorten_path_tail(src));
     console_log(logalter::LogLevel::INFO, log_message);
     return EXIT_SUCCESS;
   }
 
-  log_message = fmt::format("error copying {}: unsupported file type", src);
+  log_message = fmt::format("error copying {}: unsupported file type",
+                            shorten_path_tail(src));
   console_log(logalter::LogLevel::ERROR, log_message);
   return EXIT_FAILURE;
 }
@@ -167,10 +199,8 @@ int Backup::archive(const std::string &output, const std::string &path,
 
   status = archive_write_set_options(a, opt.c_str());
   check_archive(status, "set_options", archive_error_string(a));
-
   status = archive_write_set_format_pax_restricted(a);
   check_archive(status, "set_format", archive_error_string(a));
-
   status = archive_write_open_filename(a, output.c_str());
   check_archive(status, "open_filename", archive_error_string(a));
 
@@ -197,27 +227,52 @@ int Backup::archive(const std::string &output, const std::string &path,
       while (ifs) {
         ifs.read(buff, sizeof(buff));
         if (ifs.gcount() > 0) {
-          archive_write_data(a, buff, ifs.gcount());
+          status = archive_write_data(a, buff, ifs.gcount());
+          check_archive(status, "writing file", archive_error_string(a));
         }
       }
     }
     archive_entry_free(entry);
   };
 
-  if (std::filesystem::is_directory(path)) {
-    write_entry(path, output);
+  std::filesystem::path root(path);
+  if (!root.has_filename()) {
+    root = root.parent_path();
+  }
+  const std::filesystem::path base = root.parent_path();
+
+  if (std::filesystem::is_directory(root)) {
+    write_entry(root, root.filename());
 
     for (const auto &item :
-         std::filesystem::recursive_directory_iterator(path)) {
-      write_entry(item.path(), std::filesystem::relative(item.path(), output));
+         std::filesystem::recursive_directory_iterator(root)) {
+      write_entry(item.path(), std::filesystem::relative(item.path(), base));
     }
-  } else if (std::filesystem::is_regular_file(path)) {
-    write_entry(path, output);
+  } else if (std::filesystem::is_regular_file(root)) {
+    write_entry(root, root.filename());
   }
-
   status = archive_write_close(a);
   check_archive(status, "write_close", archive_error_string(a));
   archive_write_free(a);
+
+  return EXIT_SUCCESS;
+};
+
+int Backup::clean(const std::string &path) {
+  std::error_code ec;
+
+  if (!std::filesystem::exists(path, ec)) {
+    console_log(logalter::LogLevel::ERROR,
+                fmt::format("{} does not exist", path));
+    return EXIT_FAILURE;
+  }
+
+  std::filesystem::remove_all(path, ec);
+  if (ec) {
+    console_log(logalter::LogLevel::ERROR,
+                fmt::format("failed to delete {}: {}", path, ec.message()));
+    return EXIT_FAILURE;
+  }
 
   return EXIT_SUCCESS;
 };
@@ -237,8 +292,9 @@ int Backup::backup(
     for (const auto &[app_name, path] : contents) {
       std::filesystem::path app = category / (date + "-" + app_name);
       create_dir(app.string());
-      move(home_path(path), app.string());
-      archive(home_path(path), app.string());
+      copy(home_path(path), app.string());
+      archive(app.string() + ".tar.zst", app.string());
+      clean(app.string());
     }
   }
   return EXIT_SUCCESS;
