@@ -1,24 +1,49 @@
 #pragma once
 
+#include <algorithm>
 #include <archive.h>
 #include <archive_entry.h>
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fmt/base.h>
 #include <fmt/format.h>
 #include <logger.hpp>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class Helper {
+
+private:
+  static inline std::array<std::string_view, 6> valid_flags{
+      "--backup", "--upload", "--verify", "--prune", "--all", "--help"};
+  static inline void print_usage(FILE *out = stdout);
+
 public:
   Helper() = delete;
+  struct Args {
+    bool backup = false, upload = false, verify = false, prune = false;
+  };
   static inline std::string home_path(const std::string &path);
   static inline std::string get_curr_date();
+  static inline Args handle_args(int argc, char *argv[]);
   static inline std::string shorten_path_tail(const std::filesystem::path &p,
                                               std::size_t keep_parts = 2);
 };
 
+void Helper::print_usage(FILE *out) {
+  fmt::print(out,
+             "Usage: conveyor [options]\n"
+             "\n"
+             "Options:\n"
+             "  --backup    Create archive backups from configured targets\n"
+             "  --upload    Upload archives to configured remote storage\n"
+             "  --verify    Verify archive integrity using checksums\n"
+             "  --prune     Remove old archives according to retention rules\n"
+             "  --all       Run backup, verify, prune, and upload steps\n"
+             "  --help      Display this usage message\n\n");
+}
 std::string Helper::home_path(const std::string &path) {
   if (path.rfind("~/", 0) == 0) {
     const char *home = std::getenv("HOME");
@@ -67,3 +92,48 @@ std::string Helper::shorten_path_tail(const std::filesystem::path &p,
 
   return (".../" + shortened.generic_string());
 };
+
+Helper::Args Helper::handle_args(int argc,char *argv[]) {
+
+  Helper::Args a;
+
+  if (argc < 2) {
+    print_usage(stderr);
+    return a;
+  }
+
+  for (int i = 1; i < argc; ++i) {
+    std::string arg = argv[i] ? argv[i] : "";
+    bool known =
+        std::any_of(valid_flags.begin(), valid_flags.end(),
+                    [&](std::string_view flag) { return arg == flag; });
+    if (!known) {
+      print_usage(stderr);
+      return a;
+    }
+
+    if (arg == "--help") {
+      print_usage();
+      return a;
+    }
+
+    if (arg == "--all") {
+      a.verify = true;
+      a.prune = true;
+      a.upload = true;
+      a.backup = true;
+      return a;
+    }
+
+    if (arg == "--backup")
+      a.backup = true;
+    if (arg == "--upload")
+      a.upload = true;
+    if (arg == "--prune")
+      a.prune = true;
+    if (arg == "--verify")
+      a.verify = true;
+  }
+
+  return a;
+}
