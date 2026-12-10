@@ -228,11 +228,15 @@ int Backup::backup(const std::string &output, const std::string &category,
   std::string date = Helper::get_curr_date();
   std::filesystem::path cat = std::filesystem::path(output) / category;
   Helper::create_dir(cat.string());
-  std::filesystem::path app_ = cat / (date + "-" + app.first);
+  std::filesystem::path app_dir = cat / std::filesystem::path(app.first);
+  Helper::create_dir(app_dir);
+  std::filesystem::path app_ = app_dir / (date + "-" + app.first);
   Helper::create_dir(app_.string());
   copy(Helper::home_path(app.second), app_.string());
   archive(app_.string() + ".tar.zst", app_.string());
   clean(app_.string());
+
+  Helper::create_dir(app_dir.string() + "/.sha");
 
   return EXIT_SUCCESS;
 }

@@ -18,9 +18,9 @@ int main(int argc, char *argv[]) {
       std::string cat_ = cat.c_str();
       if (!contents.empty()) {
         for (const auto &[app_name, path] : contents) {
-          std::pair<std::string, std::string> app = {app_name, path};
+          std::pair<std::string, std::string> app_ = {app_name, path};
+          backup.backup("tmp", cat_, app_);
         }
-        // backup.backup("tmp", cat_, app);
       }
     }
   }
