@@ -1,5 +1,6 @@
 #pragma once
 
+#include "helper.hh"
 #include "log.hh"
 #include <archive.h>
 #include <archive_entry.h>
@@ -10,13 +11,10 @@
 #include <logger.hpp>
 #include <string>
 #include <unordered_map>
-#include <vector>
 
 class Backup {
 
 private:
-  inline std::string home_path(const std::string &path);
-  inline std::string get_curr_date();
   inline int copy(const std::string &src, const std::string &dest);
   inline int create_dir(const std::string &dir_name);
   inline int clean(const std::string &path);
@@ -34,25 +32,6 @@ private:
       }
     };
   };
-  inline std::string shorten_path_tail(const std::filesystem::path &p,
-                                       std::size_t keep_parts = 2) {
-    if (p.empty() || keep_parts == 0)
-      return p.string();
-
-    std::vector<std::filesystem::path> parts;
-    for (const auto &part : p)
-      if (part != "/" && part != ".")
-        parts.push_back(part);
-
-    if (parts.size() <= keep_parts)
-      return p.lexically_normal().string();
-
-    std::filesystem::path shortened;
-    for (std::size_t i = parts.size() - keep_parts; i < parts.size(); ++i)
-      shortened /= parts[i];
-
-    return (".../" + shortened.generic_string());
-  };
 
 public:
   inline int
@@ -60,37 +39,7 @@ public:
          std::unordered_map<std::string,
                             std::unordered_map<std::string, std::string>>
              folders);
-  // inline int backup(const std::string &output);
 };
-
-std::string Backup::home_path(const std::string &path) {
-  if (path.rfind("~/", 0) == 0) {
-    const char *home = std::getenv("HOME");
-    if (!home) {
-      home = std::getenv("USERPROFILE");
-    }
-    if (!home) {
-      return path;
-    }
-
-    std::filesystem::path full_path =
-        std::filesystem::path(home) / path.substr(2);
-    return full_path.string();
-  }
-  return path;
-}
-
-std::string Backup::get_curr_date() {
-  std::time_t now = std::time(nullptr);
-  std::tm *local_tm = std::localtime(&now);
-  if (!local_tm) {
-    return "";
-  }
-
-  char buffer[11];
-  std::strftime(buffer, sizeof(buffer), "%Y-%m-%d", local_tm);
-  return std::string(buffer);
-}
 
 int Backup::create_dir(const std::string &dir_name) {
   std::string log_message = "";
@@ -121,14 +70,14 @@ int Backup::copy(const std::string &src, const std::string &dest) {
 
   if (!std::filesystem::exists(src_path)) {
     std::string message = fmt::format("error copying files: {} does not exist",
-                                      shorten_path_tail(src));
+                                      Helper::shorten_path_tail(src));
 
     console_log(logalter::LogLevel::ERROR, message);
     return EXIT_FAILURE;
   }
   if (!std::filesystem::exists(dest_path)) {
     std::string message = fmt::format("error copying files: {} does not exist",
-                                      shorten_path_tail(dest));
+                                      Helper::shorten_path_tail(dest));
 
     console_log(logalter::LogLevel::ERROR, message);
     return EXIT_FAILURE;
@@ -146,13 +95,13 @@ int Backup::copy(const std::string &src, const std::string &dest) {
         std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) {
 
-      std::string message = fmt::format("error copying {}: {}",
-                                        shorten_path_tail(src), ec.message());
+      std::string message = fmt::format(
+          "error copying {}: {}", Helper::shorten_path_tail(src), ec.message());
       console_log(logalter::LogLevel::ERROR, message);
       return EXIT_FAILURE;
     }
-    log_message =
-        fmt::format("file {} copied successfully", shorten_path_tail(src));
+    log_message = fmt::format("file {} copied successfully",
+                              Helper::shorten_path_tail(src));
     console_log(logalter::LogLevel::INFO, log_message);
     return EXIT_SUCCESS;
   }
@@ -163,19 +112,19 @@ int Backup::copy(const std::string &src, const std::string &dest) {
                               std::filesystem::copy_options::overwrite_existing,
                           ec);
     if (ec) {
-      log_message = fmt::format("error copying {}: {}", shorten_path_tail(src),
-                                ec.message());
+      log_message = fmt::format("error copying {}: {}",
+                                Helper::shorten_path_tail(src), ec.message());
       console_log(logalter::LogLevel::ERROR, log_message);
       return EXIT_FAILURE;
     }
-    log_message =
-        fmt::format("directory {} copied successfully", shorten_path_tail(src));
+    log_message = fmt::format("directory {} copied successfully",
+                              Helper::shorten_path_tail(src));
     console_log(logalter::LogLevel::INFO, log_message);
     return EXIT_SUCCESS;
   }
 
   log_message = fmt::format("error copying {}: unsupported file type",
-                            shorten_path_tail(src));
+                            Helper::shorten_path_tail(src));
   console_log(logalter::LogLevel::ERROR, log_message);
   return EXIT_FAILURE;
 }
@@ -284,7 +233,7 @@ int Backup::backup(
         folders) {
 
   create_dir(output);
-  std::string date = get_curr_date();
+  std::string date = Helper::get_curr_date();
 
   for (const auto &[cat, contents] : folders) {
     std::filesystem::path category = std::filesystem::path(output) / cat;
@@ -292,7 +241,7 @@ int Backup::backup(
     for (const auto &[app_name, path] : contents) {
       std::filesystem::path app = category / (date + "-" + app_name);
       create_dir(app.string());
-      copy(home_path(path), app.string());
+      copy(Helper::home_path(path), app.string());
       archive(app.string() + ".tar.zst", app.string());
       clean(app.string());
     }

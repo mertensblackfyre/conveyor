@@ -11,8 +11,8 @@
 #include <utility>
 
 class Config {
-
 private:
+  struct Options {};
   using map_str =
       std::unordered_map<std::string,
                          std::unordered_map<std::string, std::string>>;
