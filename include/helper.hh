@@ -4,6 +4,7 @@
 #include <archive.h>
 #include <archive_entry.h>
 #include <array>
+#include "log.hh"
 #include <cstdlib>
 #include <filesystem>
 #include <fmt/base.h>
@@ -27,6 +28,7 @@ public:
   };
   static inline std::string home_path(const std::string &path);
   static inline std::string get_curr_date();
+  static inline int create_dir(const std::string &dir_name);
   static inline Args handle_args(int argc, char *argv[]);
   static inline std::string shorten_path_tail(const std::filesystem::path &p,
                                               std::size_t keep_parts = 2);
@@ -71,6 +73,21 @@ std::string Helper::get_curr_date() {
   char buffer[11];
   std::strftime(buffer, sizeof(buffer), "%Y-%m-%d", local_tm);
   return std::string(buffer);
+}
+
+int Helper::create_dir(const std::string &dir_name) {
+  std::string log_message = "";
+
+  std::error_code ec;
+  std::filesystem::create_directories(dir_name, ec);
+  if (ec) {
+    log_message =
+        fmt::format("error creating dir: {} ({})", dir_name, ec.message());
+    console_log(logalter::LogLevel::ERROR, log_message);
+
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
 }
 
 std::string Helper::shorten_path_tail(const std::filesystem::path &p,

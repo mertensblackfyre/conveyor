@@ -10,14 +10,15 @@
 #include <fmt/format.h>
 #include <logger.hpp>
 #include <string>
-#include <unordered_map>
+#include <utility>
 
 class Backup {
 
 private:
   inline int copy(const std::string &src, const std::string &dest);
-  inline int create_dir(const std::string &dir_name);
   inline int clean(const std::string &path);
+
+  inline int create_sha256(const std::string &path);
   inline int archive(const std::string &output, const std::string &path,
                      int compression_level);
   inline void check_archive(int status, const std::string &context,
@@ -34,27 +35,9 @@ private:
   };
 
 public:
-  inline int
-  backup(const std::string &output,
-         std::unordered_map<std::string,
-                            std::unordered_map<std::string, std::string>>
-             folders);
+  inline int backup(const std::string &output, const std::string &category,
+                    const std::pair<std::string, std::string> &app);
 };
-
-int Backup::create_dir(const std::string &dir_name) {
-  std::string log_message = "";
-
-  std::error_code ec;
-  std::filesystem::create_directories(dir_name, ec);
-  if (ec) {
-    log_message =
-        fmt::format("error creating dir: {} ({})", dir_name, ec.message());
-    console_log(logalter::LogLevel::ERROR, log_message);
-
-    return EXIT_FAILURE;
-  }
-  return EXIT_SUCCESS;
-}
 
 int Backup::copy(const std::string &src, const std::string &dest) {
 
@@ -128,6 +111,18 @@ int Backup::copy(const std::string &src, const std::string &dest) {
   console_log(logalter::LogLevel::ERROR, log_message);
   return EXIT_FAILURE;
 }
+
+int Backup::create_sha256(const std::string &path) {
+
+  std::string log_message = "";
+  if (path.empty()) {
+    log_message = fmt::format("path parameter is empty");
+    console_log(logalter::LogLevel::ERROR, log_message);
+    return EXIT_FAILURE;
+  }
+  std::filesystem::path new_path = path + ".sha";
+  Helper::create_dir(new_path);
+};
 
 int Backup::archive(const std::string &output, const std::string &path,
                     int compression_level = 3) {
@@ -226,25 +221,18 @@ int Backup::clean(const std::string &path) {
   return EXIT_SUCCESS;
 };
 
-int Backup::backup(
-    const std::string &output,
-    std::unordered_map<std::string,
-                       std::unordered_map<std::string, std::string>>
-        folders) {
+int Backup::backup(const std::string &output, const std::string &category,
+                   const std::pair<std::string, std::string> &app) {
 
-  create_dir(output);
+  Helper::create_dir(output);
   std::string date = Helper::get_curr_date();
+  std::filesystem::path cat = std::filesystem::path(output) / category;
+  Helper::create_dir(cat.string());
+  std::filesystem::path app_ = cat / (date + "-" + app.first);
+  Helper::create_dir(app_.string());
+  copy(Helper::home_path(app.second), app_.string());
+  archive(app_.string() + ".tar.zst", app_.string());
+  clean(app_.string());
 
-  for (const auto &[cat, contents] : folders) {
-    std::filesystem::path category = std::filesystem::path(output) / cat;
-    create_dir(category.string());
-    for (const auto &[app_name, path] : contents) {
-      std::filesystem::path app = category / (date + "-" + app_name);
-      create_dir(app.string());
-      copy(Helper::home_path(path), app.string());
-      archive(app.string() + ".tar.zst", app.string());
-      clean(app.string());
-    }
-  }
   return EXIT_SUCCESS;
 }
