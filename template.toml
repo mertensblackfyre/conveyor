@@ -1,7 +1,10 @@
-[folders.apps]
-/.../
+[settings]
+backup = "path"
+age = 4
 
 [folders.games]
-/.../
-[folders.other]
-/.../
+path = ""
+[folders.apps]
+path = ""
+[folders.others]
+path = ""

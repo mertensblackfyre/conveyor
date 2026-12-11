@@ -38,6 +38,7 @@ inline int Verify::verify_file_existence(const std::string &path) {
   }
   return EXIT_SUCCESS;
 };
+
 inline int Verify::verify_decompression(const std::string &path) {
   struct archive *a = archive_read_new();
   struct archive_entry *entry;

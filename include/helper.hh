@@ -9,10 +9,14 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fmt/base.h>
+#include <fmt/chrono.h>
 #include <fmt/format.h>
+#include <ios>
 #include <logger.hpp>
+#include <openssl/evp.h>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 class Helper {
@@ -27,8 +31,12 @@ public:
   struct Args {
     bool backup = false, upload = false, verify = false, prune = false;
   };
-  static inline std::vector<uint8_t> read_file_bin(const std::string &path);
-  static inline int write_file(const std::string &path, std::string &data);
+  static inline std::variant<std::vector<uint8_t>, std::string>
+  read_file(const std::string &path, std::ios::openmode mode = std::ios::in);
+  static inline std::string generate_sha256(std::vector<uint8_t> bytes);
+  static inline int write_file(const std::string &path, const std::string &data,
+                               std::ios::openmode mode = std::ios::out);
+
   static inline std::string home_path(const std::string &path);
   static inline std::string get_curr_date();
   static inline int create_dir(const std::string &dir_name);
@@ -113,41 +121,72 @@ std::string Helper::shorten_path_tail(const std::filesystem::path &p,
   return (".../" + shortened.generic_string());
 };
 
-std::vector<uint8_t> Helper::read_file_bin(const std::string &path) {
+std::variant<std::vector<uint8_t>, std::string>
+Helper::read_file(const std::string &path, std::ios::openmode mode) {
 
   std::string log_message;
-  std::ifstream file(path, std::ios::binary);
 
+  std::ifstream file(path, mode);
   if (!file.is_open()) {
     log_message = fmt::format("Could not open file: {} ", path);
     console_log(logalter::LogLevel::ERROR, log_message);
   }
 
-  const auto fileSize = std::filesystem::file_size(path);
-  std::vector<uint8_t> buffer(fileSize);
-  if (fileSize > 0) {
-    file.read(reinterpret_cast<char *>(buffer.data()), fileSize);
-    if (!file) {
-      log_message = fmt::format("failed to read complete file");
-      console_log(logalter::LogLevel::ERROR, log_message);
+  if (mode == std::ios::binary) {
+    const auto fileSize = std::filesystem::file_size(path);
+    std::vector<uint8_t> buffer(fileSize);
+    if (fileSize > 0) {
+      file.read(reinterpret_cast<char *>(buffer.data()), fileSize);
+      if (!file) {
+        log_message = fmt::format("failed to read complete file");
+        console_log(logalter::LogLevel::ERROR, log_message);
+      }
     }
+    return buffer;
   }
-  return buffer;
+  if (mode == std::ios::in) {
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    return buffer.str();
+  }
+
+  return nullptr;
 }
 
-int Helper::write_file(const std::string &path, std::string &data) {
+int Helper::write_file(const std::string &path, const std::string &data,
+                       std::ios::openmode mode) {
 
   std::string log_message;
-  std::ofstream file(path, std::ios::app);
+  std::ofstream file(path, mode);
+
   if (!file.is_open()) {
     log_message = fmt::format("Could not open file: {} ", path);
     console_log(logalter::LogLevel::ERROR, log_message);
     return EXIT_FAILURE;
   }
-  
+
   file << data;
   file.close();
   return EXIT_SUCCESS;
+}
+
+std::string Helper::generate_sha256(std::vector<uint8_t> bytes) {
+
+  std::array<unsigned char, EVP_MAX_MD_SIZE> hash{};
+  unsigned int hash_len = 0;
+
+  if (EVP_Digest(bytes.data(), bytes.size(), hash.data(), &hash_len,
+                 EVP_sha256(), nullptr) != 1) {
+    throw std::runtime_error("EVP_Digest failed");
+  }
+
+  std::string ss;
+  ss.reserve(hash_len * 2);
+
+  for (unsigned int i = 0; i < hash_len; ++i)
+    ss += fmt::format("{:02x}", hash[i]);
+
+  return ss;
 }
 
 Helper::Args Helper::handle_args(int argc, char *argv[]) {

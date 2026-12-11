@@ -226,25 +226,16 @@ int Backup::create_sha256(const std::string &path, const std::string &output) {
     return EXIT_FAILURE;
   }
 
-  const std::vector<uint8_t> data = Helper::read_file_bin(path);
-  std::array<unsigned char, EVP_MAX_MD_SIZE> hash{};
-  unsigned int hash_len = 0;
+  const auto data = Helper::read_file(path, std::ios::binary);
+  const auto &bytes = std::get<std::vector<uint8_t>>(data);
 
-  if (EVP_Digest(data.data(), data.size(), hash.data(), &hash_len, EVP_sha256(),
-                 nullptr) != 1) {
-    throw std::runtime_error("EVP_Digest failed");
-  }
-
-  std::string ss;
-  ss.reserve(hash_len * 2);
-
-  for (unsigned int i = 0; i < hash_len; ++i)
-    ss += fmt::format("{:02x}", hash[i]);
+  std::string sha256sum = Helper::generate_sha256(bytes);
 
   std::filesystem::path pp = path;
   std::string stem =
       new_path.string() + "/" + pp.stem().stem().string() + ".sha";
-  Helper::write_file(stem,ss);
+
+  Helper::write_file(stem, sha256sum);
 
   return EXIT_SUCCESS;
 }
