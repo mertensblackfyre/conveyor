@@ -11,6 +11,7 @@ find_package(logalter CONFIG REQUIRED)
 find_package(fmt CONFIG REQUIRED)
 find_package(tomlplusplus CONFIG REQUIRED)
 find_package(LibArchive REQUIRED)
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 
 add_executable(conveyor
     src/main.cc
@@ -23,6 +24,7 @@ target_link_libraries(conveyor PRIVATE
     fmt::fmt
     tomlplusplus::tomlplusplus
     LibArchive::LibArchive
+    OpenSSL::Crypto
 )
 
 target_compile_options(conveyor PRIVATE

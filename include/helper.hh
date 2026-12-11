@@ -1,10 +1,11 @@
 #pragma once
 
+#include "iostream"
+#include "log.hh"
 #include <algorithm>
 #include <archive.h>
 #include <archive_entry.h>
 #include <array>
-#include "log.hh"
 #include <cstdlib>
 #include <filesystem>
 #include <fmt/base.h>
@@ -26,6 +27,8 @@ public:
   struct Args {
     bool backup = false, upload = false, verify = false, prune = false;
   };
+  static inline std::vector<uint8_t> read_file_bin(const std::string &path);
+  static inline int write_file(const std::string &path, std::string &data);
   static inline std::string home_path(const std::string &path);
   static inline std::string get_curr_date();
   static inline int create_dir(const std::string &dir_name);
@@ -110,7 +113,44 @@ std::string Helper::shorten_path_tail(const std::filesystem::path &p,
   return (".../" + shortened.generic_string());
 };
 
-Helper::Args Helper::handle_args(int argc,char *argv[]) {
+std::vector<uint8_t> Helper::read_file_bin(const std::string &path) {
+
+  std::string log_message;
+  std::ifstream file(path, std::ios::binary);
+
+  if (!file.is_open()) {
+    log_message = fmt::format("Could not open file: {} ", path);
+    console_log(logalter::LogLevel::ERROR, log_message);
+  }
+
+  const auto fileSize = std::filesystem::file_size(path);
+  std::vector<uint8_t> buffer(fileSize);
+  if (fileSize > 0) {
+    file.read(reinterpret_cast<char *>(buffer.data()), fileSize);
+    if (!file) {
+      log_message = fmt::format("failed to read complete file");
+      console_log(logalter::LogLevel::ERROR, log_message);
+    }
+  }
+  return buffer;
+}
+
+int Helper::write_file(const std::string &path, std::string &data) {
+
+  std::string log_message;
+  std::ofstream file(path, std::ios::app);
+  if (!file.is_open()) {
+    log_message = fmt::format("Could not open file: {} ", path);
+    console_log(logalter::LogLevel::ERROR, log_message);
+    return EXIT_FAILURE;
+  }
+  
+  file << data;
+  file.close();
+  return EXIT_SUCCESS;
+}
+
+Helper::Args Helper::handle_args(int argc, char *argv[]) {
 
   Helper::Args a;
 

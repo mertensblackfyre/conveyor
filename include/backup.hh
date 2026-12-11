@@ -9,6 +9,7 @@
 #include <fmt/base.h>
 #include <fmt/format.h>
 #include <logger.hpp>
+#include <openssl/evp.h>
 #include <string>
 #include <utility>
 
@@ -17,8 +18,7 @@ class Backup {
 private:
   inline int copy(const std::string &src, const std::string &dest);
   inline int clean(const std::string &path);
-
-  inline int create_sha256(const std::string &path);
+  inline int create_sha256(const std::string &path, const std::string &output);
   inline int archive(const std::string &output, const std::string &path,
                      int compression_level);
   inline void check_archive(int status, const std::string &context,
@@ -111,18 +111,6 @@ int Backup::copy(const std::string &src, const std::string &dest) {
   console_log(logalter::LogLevel::ERROR, log_message);
   return EXIT_FAILURE;
 }
-
-int Backup::create_sha256(const std::string &path) {
-
-  std::string log_message = "";
-  if (path.empty()) {
-    log_message = fmt::format("path parameter is empty");
-    console_log(logalter::LogLevel::ERROR, log_message);
-    return EXIT_FAILURE;
-  }
-  std::filesystem::path new_path = path + ".sha";
-  Helper::create_dir(new_path);
-};
 
 int Backup::archive(const std::string &output, const std::string &path,
                     int compression_level = 3) {
@@ -221,6 +209,46 @@ int Backup::clean(const std::string &path) {
   return EXIT_SUCCESS;
 };
 
+int Backup::create_sha256(const std::string &path, const std::string &output) {
+  std::string log_message = "";
+  if (output.empty() || path.empty()) {
+    log_message = fmt::format("path parameters is empty");
+    console_log(logalter::LogLevel::ERROR, log_message);
+    return EXIT_FAILURE;
+  };
+
+  std::filesystem::path new_path = output + "/.sha";
+  int ec = Helper::create_dir(new_path);
+
+  if (ec == EXIT_FAILURE) {
+    log_message = fmt::format("error creating sha dir");
+    console_log(logalter::LogLevel::ERROR, log_message);
+    return EXIT_FAILURE;
+  }
+
+  const std::vector<uint8_t> data = Helper::read_file_bin(path);
+  std::array<unsigned char, EVP_MAX_MD_SIZE> hash{};
+  unsigned int hash_len = 0;
+
+  if (EVP_Digest(data.data(), data.size(), hash.data(), &hash_len, EVP_sha256(),
+                 nullptr) != 1) {
+    throw std::runtime_error("EVP_Digest failed");
+  }
+
+  std::string ss;
+  ss.reserve(hash_len * 2);
+
+  for (unsigned int i = 0; i < hash_len; ++i)
+    ss += fmt::format("{:02x}", hash[i]);
+
+  std::filesystem::path pp = path;
+  std::string stem =
+      new_path.string() + "/" + pp.stem().stem().string() + ".sha";
+  Helper::write_file(stem,ss);
+
+  return EXIT_SUCCESS;
+}
+
 int Backup::backup(const std::string &output, const std::string &category,
                    const std::pair<std::string, std::string> &app) {
 
@@ -236,7 +264,7 @@ int Backup::backup(const std::string &output, const std::string &category,
   archive(app_.string() + ".tar.zst", app_.string());
   clean(app_.string());
 
-  Helper::create_dir(app_dir.string() + "/.sha");
+  create_sha256(app_.string() + ".tar.zst", app_dir.string());
 
   return EXIT_SUCCESS;
 }
