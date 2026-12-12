@@ -25,7 +25,6 @@ private:
   static inline std::array<std::string_view, 6> valid_flags{
       "--backup", "--upload", "--verify", "--prune", "--all", "--help"};
   static inline void print_usage(FILE *out = stdout);
-  static inline bool valid_hex64(std::string_view str);
 
 public:
   Helper() = delete;
@@ -44,6 +43,10 @@ public:
   static inline Args handle_args(int argc, char *argv[]);
   static inline std::string shorten_path_tail(const std::filesystem::path &p,
                                               std::size_t keep_parts = 2);
+
+  static inline bool valid_hex64(std::string_view str);
+  static inline bool safe_archive_path(const char *raw_path);
+  static inline std::string trim(std::string_view s);
 };
 
 void Helper::print_usage(FILE *out) {
@@ -195,6 +198,23 @@ std::string Helper::generate_sha256(std::vector<uint8_t> bytes) {
   return ss;
 }
 
+inline bool Helper::safe_archive_path(const char *raw_path) {
+  if (raw_path == nullptr || *raw_path == '\0') {
+    return false;
+  }
+  if (raw_path[0] == '/' || raw_path[0] == '\\') {
+    return false;
+  }
+
+  std::filesystem::path p(raw_path);
+  for (const auto &part : p) {
+    if (part == "..") {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool Helper::valid_hex64(std::string_view str) {
   if (str.length() != 64)
     return false;
@@ -202,6 +222,22 @@ bool Helper::valid_hex64(std::string_view str) {
   return std::all_of(str.begin(), str.end(),
                      [](unsigned char c) { return std::isxdigit(c); });
 }
+
+inline std::string Helper::trim(std::string_view s) {
+  while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) {
+    s.remove_prefix(1);
+  }
+  while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) {
+    s.remove_suffix(1);
+  }
+
+  std::string out(s);
+  for (char &ch : out) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  return out;
+}
+
 Helper::Args Helper::handle_args(int argc, char *argv[]) {
 
   Helper::Args a;

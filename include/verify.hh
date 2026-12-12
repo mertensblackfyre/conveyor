@@ -12,7 +12,6 @@
 #include <string>
 
 class Verify {
-
 private:
   inline int verify_file_existence(const std::string &path,
                                    const std::string &app_name);
@@ -26,27 +25,31 @@ public:
 
 inline int Verify::verify_file_existence(const std::string &path,
                                          const std::string &app_name) {
+  const std::filesystem::path archive_path =
+      std::filesystem::path(path) / (app_name + ".tar.zst");
+  const std::filesystem::path sha_path =
+      std::filesystem::path(path) / ".sha" / (app_name + ".sha");
 
-  std::string message = "";
-  std::string file_name = path + "/" + app_name + ".tar.zst";
-  std::string sha_file = path + "/" + ".sha/" + app_name + ".sha";
+  const bool archive_exists = std::filesystem::exists(archive_path);
+  const bool sha_exists = std::filesystem::exists(sha_path);
 
-  if (std::filesystem::exists(file_name) && std::filesystem::exists(sha_file))
+  if (archive_exists && sha_exists) {
     return EXIT_SUCCESS;
+  }
 
-  if (!std::filesystem::exists(file_name)) {
-    message = fmt::format("{} does not exist", file_name);
-    console_log(logalter::LogLevel::WARNING, message);
-  } else if (!std::filesystem::exists(sha_file)) {
-    message = fmt::format("{} does not exist", file_name);
-    console_log(logalter::LogLevel::WARNING, message);
+  if (!archive_exists) {
+    console_log(logalter::LogLevel::WARNING,
+                fmt::format("{} does not exist", archive_path.string()));
+  }
+  if (!sha_exists) {
+    console_log(logalter::LogLevel::WARNING,
+                fmt::format("{} does not exist", sha_path.string()));
   }
 
   return EXIT_FAILURE;
-};
+}
 
 inline bool Verify::verify_decompression(const std::string &path) {
-  std::string log_messsage = "";
   struct archive *a = archive_read_new();
   archive_read_support_filter_zstd(a);
   archive_read_support_format_tar(a);
@@ -58,12 +61,21 @@ inline bool Verify::verify_decompression(const std::string &path) {
     return false;
   }
 
-  struct archive_entry *entry;
+  struct archive_entry *entry = nullptr;
   std::vector<char> discardBuffer(65536);
-  int status;
+  int status = ARCHIVE_OK;
 
   while ((status = archive_read_next_header(a, &entry)) == ARCHIVE_OK) {
-    la_ssize_t bytesRead;
+    const char *entry_name = archive_entry_pathname(entry);
+    if (!Helper::safe_archive_path(entry_name)) {
+      console_log(logalter::LogLevel::ERROR,
+                  fmt::format("unsafe path '{}' in archive {}",
+                              entry_name ? entry_name : "<null>", path));
+      archive_read_free(a);
+      return false;
+    }
+
+    la_ssize_t bytesRead = 0;
     while ((bytesRead = archive_read_data(a, discardBuffer.data(),
                                           discardBuffer.size())) > 0) {
     }
@@ -75,38 +87,104 @@ inline bool Verify::verify_decompression(const std::string &path) {
     }
   }
 
+  const bool reached_eof = (status == ARCHIVE_EOF);
+  if (!reached_eof) {
+    console_log(
+        logalter::LogLevel::WARNING,
+        fmt::format("incomplete or corrupt archive stream in {}", path));
+  }
+
   archive_read_free(a);
-  return (status == ARCHIVE_EOF);
+  return reached_eof;
 }
 
 bool Verify::verify_sha256(const std::string &path,
                            const std::string &app_name) {
 
-  std::string file_name = path + "/" + app_name + ".tar.zst";
-  std::string sha_file = path + "/" + ".sha/" + app_name + ".sha";
+  const std::filesystem::path archive_path =
+      std::filesystem::path(path) / (app_name + ".tar.zst");
+  const std::filesystem::path sha_path =
+      std::filesystem::path(path) / ".sha" / (app_name + ".sha");
 
-  const auto data = Helper::read_file(sha_file, std::ios::in);
-  std::string hex_string = std::get<std::string>(data);
+  const auto sha_data = Helper::read_file(sha_path.string(), std::ios::in);
+  if (!std::holds_alternative<std::string>(sha_data)) {
+    console_log(
+        logalter::LogLevel::WARNING,
+        fmt::format("failed reading checksum file {}", sha_path.string()));
+    return false;
+  }
 
-  const auto data_ = Helper::read_file(file_name, std::ios::binary);
-  const auto &bytes = std::get<std::vector<uint8_t>>(data_);
+  const std::string expected_hash =
+      Helper::trim(std::get<std::string>(sha_data));
+  if (!Helper::valid_hex64(expected_hash)) {
+    console_log(
+        logalter::LogLevel::WARNING,
+        fmt::format("invalid or empty sha256 in {}", sha_path.string()));
+    return false;
+  };
 
-  std::string sha256sum = Helper::generate_sha256(bytes);
+  const auto archive_data =
+      Helper::read_file(archive_path.string(), std::ios::binary);
+  if (!std::holds_alternative<std::vector<uint8_t>>(archive_data)) {
+    console_log(
+        logalter::LogLevel::WARNING,
+        fmt::format("failed reading archive {}", archive_path.string()));
+    return false;
+  }
 
-  return sha256sum == hex_string;
-};
+  const std::string actual_hash = Helper::trim(
+      Helper::generate_sha256(std::get<std::vector<uint8_t>>(archive_data)));
 
+  if (actual_hash != expected_hash) {
+    console_log(logalter::LogLevel::WARNING,
+                fmt::format("sha256 mismatch for {}", archive_path.string()));
+    return false;
+  }
+
+  return true;
+}
 bool Verify::verify(const std::string &path) {
+  if (!std::filesystem::exists(path) || !std::filesystem::is_directory(path)) {
+    console_log(logalter::LogLevel::ERROR,
+                fmt::format("directory does not exist: {}", path));
+    return false;
+  }
 
-  if (std::filesystem::exists(path) && std::filesystem::is_directory(path)) {
-    for (const auto &entry : std::filesystem::directory_iterator(path)) {
-      if (std::filesystem::is_directory(entry))
-        continue;
-      std::string app_name = entry.path().filename().stem().stem().string();
-      verify_file_existence(path, app_name);
-      verify_sha256(path, app_name);
-      verify_decompression(path + "/" + app_name + ".tar.zst");
+  bool all_ok = true;
+
+  for (const auto &entry : std::filesystem::directory_iterator(path)) {
+    if (entry.is_directory()) {
+      continue;
+    }
+
+    const std::filesystem::path file_path = entry.path();
+    const std::string filename = file_path.filename().string();
+    constexpr std::string_view suffix = ".tar.zst";
+
+    if (filename.size() <= suffix.size() ||
+        std::string_view(filename).substr(filename.size() - suffix.size()) !=
+            suffix) {
+      continue;
+    }
+
+    const std::string app_name =
+        filename.substr(0, filename.size() - suffix.size());
+
+    if (verify_file_existence(path, app_name) != EXIT_SUCCESS) {
+      all_ok = false;
+      continue;
+    }
+
+    if (!verify_sha256(path, app_name)) {
+      all_ok = false;
+      continue;
+    }
+
+    if (!verify_decompression(file_path.string())) {
+      all_ok = false;
+      continue;
     }
   }
-  return true;
-};
+
+  return all_ok;
+}
