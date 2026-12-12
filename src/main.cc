@@ -33,7 +33,7 @@ int main(int argc, char *argv[]) {
       if (!contents.empty()) {
         for (const auto &[app_name, path] : contents) {
           std::pair<std::string, std::string> app_ = {app_name, path};
-          v.verify(b + "/" + cat_ + "/" + app_.first, app_.first);
+          v.verify(b + "/" + cat_ + "/" + app_.first);
         }
       }
     }

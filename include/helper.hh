@@ -25,14 +25,15 @@ private:
   static inline std::array<std::string_view, 6> valid_flags{
       "--backup", "--upload", "--verify", "--prune", "--all", "--help"};
   static inline void print_usage(FILE *out = stdout);
+  static inline bool valid_hex64(std::string_view str);
 
 public:
   Helper() = delete;
   struct Args {
     bool backup = false, upload = false, verify = false, prune = false;
   };
-  static inline std::variant<std::vector<uint8_t>, std::string>
-  read_file(const std::string &path, std::ios::openmode mode = std::ios::in);
+  static inline std::variant<std::monostate, std::vector<uint8_t>, std::string>
+  read_file(const std::string &path, std::ios::openmode mode);
   static inline std::string generate_sha256(std::vector<uint8_t> bytes);
   static inline int write_file(const std::string &path, const std::string &data,
                                std::ios::openmode mode = std::ios::out);
@@ -121,36 +122,41 @@ std::string Helper::shorten_path_tail(const std::filesystem::path &p,
   return (".../" + shortened.generic_string());
 };
 
-std::variant<std::vector<uint8_t>, std::string>
+std::variant<std::monostate, std::vector<uint8_t>, std::string>
 Helper::read_file(const std::string &path, std::ios::openmode mode) {
 
-  std::string log_message;
-
-  std::ifstream file(path, mode);
+  std::ifstream file(path, mode | std::ios::in);
   if (!file.is_open()) {
-    log_message = fmt::format("Could not open file: {} ", path);
-    console_log(logalter::LogLevel::ERROR, log_message);
+    console_log(logalter::LogLevel::ERROR,
+                fmt::format("Could not open file: {}", path));
+    return std::monostate{};
   }
 
-  if (mode == std::ios::binary) {
-    const auto fileSize = std::filesystem::file_size(path);
+  if (mode & std::ios::binary) {
+    std::error_code ec;
+    const auto fileSize = std::filesystem::file_size(path, ec);
+    if (ec) {
+      console_log(
+          logalter::LogLevel::ERROR,
+          fmt::format("Failed to get file size: {} ({})", path, ec.message()));
+      return std::monostate{};
+    }
+
     std::vector<uint8_t> buffer(fileSize);
     if (fileSize > 0) {
       file.read(reinterpret_cast<char *>(buffer.data()), fileSize);
       if (!file) {
-        log_message = fmt::format("failed to read complete file");
-        console_log(logalter::LogLevel::ERROR, log_message);
+        console_log(logalter::LogLevel::ERROR,
+                    fmt::format("Failed to read complete file: {}", path));
+        return std::monostate{};
       }
     }
     return buffer;
   }
-  if (mode == std::ios::in) {
-    std::stringstream buffer;
-    buffer << file.rdbuf();
-    return buffer.str();
-  }
 
-  return nullptr;
+  std::ostringstream buffer;
+  buffer << file.rdbuf();
+  return buffer.str();
 }
 
 int Helper::write_file(const std::string &path, const std::string &data,
@@ -189,6 +195,13 @@ std::string Helper::generate_sha256(std::vector<uint8_t> bytes) {
   return ss;
 }
 
+bool Helper::valid_hex64(std::string_view str) {
+  if (str.length() != 64)
+    return false;
+
+  return std::all_of(str.begin(), str.end(),
+                     [](unsigned char c) { return std::isxdigit(c); });
+}
 Helper::Args Helper::handle_args(int argc, char *argv[]) {
 
   Helper::Args a;
