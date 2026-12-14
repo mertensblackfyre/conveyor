@@ -12,6 +12,7 @@ find_package(fmt CONFIG REQUIRED)
 find_package(tomlplusplus CONFIG REQUIRED)
 find_package(LibArchive REQUIRED)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+find_package(nlohmann_json 3.12.0 REQUIRED)
 
 add_executable(conveyor
     src/main.cc
@@ -25,6 +26,7 @@ target_link_libraries(conveyor PRIVATE
     tomlplusplus::tomlplusplus
     LibArchive::LibArchive
     OpenSSL::Crypto
+   nlohmann_json::nlohmann_json
 )
 
 target_compile_options(conveyor PRIVATE
