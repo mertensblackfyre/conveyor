@@ -8,7 +8,10 @@
 #include <filesystem>
 #include <fmt/base.h>
 #include <fmt/format.h>
+#include <fstream>
 #include <logger.hpp>
+#include <sstream>
+#include <stdexcept>
 #include <string>
 
 class Verify {
@@ -132,8 +135,13 @@ bool Verify::verify_sha256(const std::string &path,
     return false;
   }
 
-  const std::string actual_hash = Helper::trim(
-      Helper::generate_sha256(std::get<std::vector<uint8_t>>(archive_data)));
+  const std::string actual_hash = Helper::sha256_file(archive_path.string());
+  if (actual_hash.empty()) {
+    console_log(
+        logalter::LogLevel::WARNING,
+        fmt::format("failed hashing archive {}", archive_path.string()));
+    return false;
+  }
 
   if (actual_hash != expected_hash) {
     console_log(logalter::LogLevel::WARNING,
@@ -173,16 +181,25 @@ bool Verify::verify(const std::string &path) {
     if (verify_file_existence(path, app_name) != EXIT_SUCCESS) {
       all_ok = false;
       continue;
+    } else {
+      console_log(logalter::LogLevel::INFO,
+                  fmt::format("{} file and its sha256 hash exist", app_name));
     }
 
     if (!verify_sha256(path, app_name)) {
       all_ok = false;
       continue;
+    } else {
+      console_log(logalter::LogLevel::INFO,
+                  fmt::format("verification of {} is successful", app_name));
     }
 
     if (!verify_decompression(file_path.string())) {
       all_ok = false;
       continue;
+    } else {
+      console_log(logalter::LogLevel::INFO,
+                  fmt::format(" {} can safely be decompressed", app_name));
     }
   }
 

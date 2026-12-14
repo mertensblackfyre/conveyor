@@ -226,10 +226,7 @@ int Backup::create_sha256(const std::string &path, const std::string &output) {
     return EXIT_FAILURE;
   }
 
-  const auto data = Helper::read_file(path, std::ios::binary);
-  const auto &bytes = std::get<std::vector<uint8_t>>(data);
-
-  std::string sha256sum = Helper::generate_sha256(bytes);
+  std::string sha256sum = Helper::sha256_file(path);
 
   std::filesystem::path pp = path;
   std::string stem =

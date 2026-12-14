@@ -14,5 +14,8 @@ in
     buildInputs = with pkgs; [
       fmt
       tomlplusplus
+      mega
+      openssl
+      libarchive
     ];
   }

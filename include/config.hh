@@ -1,5 +1,6 @@
 #pragma once
 #include "log.hh"
+#include <cstdio>
 #include <cstdlib>
 #include <fmt/base.h>
 #include <fmt/core.h>
@@ -12,18 +13,24 @@
 
 class Config {
 private:
-  struct Options {};
   using map_str =
       std::unordered_map<std::string,
                          std::unordered_map<std::string, std::string>>;
+  struct Options {
+    std::string backup_dir;
+    int age;
+    map_str target_map = {};
+  };
+
+  static inline Options settings = {"", 0, {}};
+
   Config() = default;
   inline static int read_config();
   inline static std::string file_name__ = "";
-  inline static map_str target_map = {};
 
 public:
   static inline bool set_instance(const std::string &file_name);
-  static inline auto get_instance() -> const map_str &;
+  static inline const Options &get_instance();
 };
 inline int Config::read_config() {
   toml::table tbl;
@@ -44,14 +51,17 @@ inline int Config::read_config() {
         for (auto &&[key, val] : *app_tbl) {
           path_name.emplace(std::string(key.str()), val.value_or(""));
         }
-        target_map.emplace(std::string(app_name.str()), std::move(path_name));
+        settings.target_map.emplace(std::string(app_name.str()),
+                                    std::move(path_name));
       }
     }
+    settings.backup_dir = tbl["settings"]["backup"].value_or("tmp");
+    settings.age = tbl["settings"]["age"].value_or(10);
   }
   return EXIT_SUCCESS;
 }
 
-inline auto Config::get_instance() -> const map_str & { return target_map; }
+inline auto Config::get_instance() -> const Options & { return settings; }
 
 inline bool Config::set_instance(const std::string &file_name) {
   if (file_name.empty()) {

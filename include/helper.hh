@@ -33,7 +33,7 @@ public:
   };
   static inline std::variant<std::monostate, std::vector<uint8_t>, std::string>
   read_file(const std::string &path, std::ios::openmode mode);
-  static inline std::string generate_sha256(std::vector<uint8_t> bytes);
+  static inline std::string sha256_file(const std::string &path);
   static inline int write_file(const std::string &path, const std::string &data,
                                std::ios::openmode mode = std::ios::out);
 
@@ -176,28 +176,50 @@ int Helper::write_file(const std::string &path, const std::string &data,
 
   file << data;
   file.close();
+  if (!file) {
+    console_log(logalter::LogLevel::ERROR,
+                fmt::format("Failed writing file: {}", path));
+    return EXIT_FAILURE;
+  }
   return EXIT_SUCCESS;
 }
 
-std::string Helper::generate_sha256(std::vector<uint8_t> bytes) {
-
-  std::array<unsigned char, EVP_MAX_MD_SIZE> hash{};
-  unsigned int hash_len = 0;
-
-  if (EVP_Digest(bytes.data(), bytes.size(), hash.data(), &hash_len,
-                 EVP_sha256(), nullptr) != 1) {
-    throw std::runtime_error("EVP_Digest failed");
+std::string Helper::sha256_file(const std::string &path) {
+  std::ifstream file(path, std::ios::binary);
+  if (!file) {
+    return "";
   }
 
-  std::string ss;
-  ss.reserve(hash_len * 2);
+  std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(),
+                                                              EVP_MD_CTX_free);
+  if (!ctx || EVP_DigestInit_ex(ctx.get(), EVP_sha256(), nullptr) != 1) {
+    return "";
+  }
 
-  for (unsigned int i = 0; i < hash_len; ++i)
-    ss += fmt::format("{:02x}", hash[i]);
+  std::vector<char> buffer(65536);
+  while (file) {
+    file.read(buffer.data(), buffer.size());
+    const std::streamsize count = file.gcount();
+    if (count > 0 && EVP_DigestUpdate(ctx.get(), buffer.data(), count) != 1) {
+      return "";
+    }
+  }
+  if (file.bad()) {
+    return "";
+  }
 
-  return ss;
+  std::array<unsigned char, EVP_MAX_MD_SIZE> hash{};
+  unsigned int length = 0;
+  if (EVP_DigestFinal_ex(ctx.get(), hash.data(), &length) != 1) {
+    return "";
+  }
+
+  std::string hex;
+  for (unsigned int i = 0; i < length; ++i) {
+    hex += fmt::format("{:02x}", hash[i]);
+  }
+  return hex;
 }
-
 inline bool Helper::safe_archive_path(const char *raw_path) {
   if (raw_path == nullptr || *raw_path == '\0') {
     return false;
@@ -254,7 +276,7 @@ Helper::Args Helper::handle_args(int argc, char *argv[]) {
                     [&](std::string_view flag) { return arg == flag; });
     if (!known) {
       print_usage(stderr);
-      return a;
+      return Args{};
     }
 
     if (arg == "--help") {
