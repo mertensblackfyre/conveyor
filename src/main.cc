@@ -13,7 +13,7 @@ int main(int argc, char *argv[]) {
   Config::set_instance("../config.toml");
   auto settings = Config::get_instance();
   auto dirs = settings.target_map;
-  Helper::Args a = Helper::handle_args(argc, argv);
+  Common::Args a = Common::handle_args(argc, argv);
 
   Manifest m;
 

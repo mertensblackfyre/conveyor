@@ -1,6 +1,6 @@
 #pragma once
+
 #include "log.hh"
-#include <cstdio>
 #include <cstdlib>
 #include <fmt/base.h>
 #include <fmt/core.h>
@@ -24,15 +24,16 @@ private:
   };
 
   static inline Options settings = {"", 0, {}, 0};
+  inline static std::string file_name__ = "";
 
   Config() = default;
   inline static int read_config();
-  inline static std::string file_name__ = "";
 
 public:
   static inline bool set_instance(const std::string &file_name);
   static inline const Options &get_instance();
 };
+
 inline int Config::read_config() {
   toml::table tbl;
   std::string log_message;
@@ -63,8 +64,6 @@ inline int Config::read_config() {
   return EXIT_SUCCESS;
 }
 
-inline auto Config::get_instance() -> const Options & { return settings; }
-
 inline bool Config::set_instance(const std::string &file_name) {
   if (file_name.empty()) {
     console_log(logalter::LogLevel::ERROR, "Config file path is empty");
@@ -82,3 +81,5 @@ inline bool Config::set_instance(const std::string &file_name) {
 
   return true;
 }
+
+inline auto Config::get_instance() -> const Options & { return settings; }

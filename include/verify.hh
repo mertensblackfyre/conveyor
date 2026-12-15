@@ -1,6 +1,6 @@
 #pragma once
 
-#include "helper.hh"
+#include "common.hh"
 #include "log.hh"
 #include <archive.h>
 #include <archive_entry.h>
@@ -8,19 +8,20 @@
 #include <filesystem>
 #include <fmt/base.h>
 #include <fmt/format.h>
-#include <fstream>
+#include <ios>
 #include <logger.hpp>
-#include <sstream>
-#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
 
 class Verify {
 private:
   inline int verify_file_existence(const std::string &path,
                                    const std::string &app_name);
-  inline bool verify_decompression(const std::string &path);
   inline bool verify_sha256(const std::string &path,
                             const std::string &app_name);
+  inline bool verify_decompression(const std::string &path);
 
 public:
   inline bool verify(const std::string &path);
@@ -52,6 +53,57 @@ inline int Verify::verify_file_existence(const std::string &path,
   return EXIT_FAILURE;
 }
 
+bool Verify::verify_sha256(const std::string &path,
+                           const std::string &app_name) {
+
+  const std::filesystem::path archive_path =
+      std::filesystem::path(path) / (app_name + ".tar.zst");
+  const std::filesystem::path sha_path =
+      std::filesystem::path(path) / ".sha" / (app_name + ".sha");
+
+  const auto sha_data = Common::read_file(sha_path.string(), std::ios::in);
+  if (!std::holds_alternative<std::string>(sha_data)) {
+    console_log(
+        logalter::LogLevel::WARNING,
+        fmt::format("failed reading checksum file {}", sha_path.string()));
+    return false;
+  }
+
+  const std::string expected_hash =
+      Common::trim(std::get<std::string>(sha_data));
+  if (!Common::valid_hex64(expected_hash)) {
+    console_log(
+        logalter::LogLevel::WARNING,
+        fmt::format("invalid or empty sha256 in {}", sha_path.string()));
+    return false;
+  };
+
+  const auto archive_data =
+      Common::read_file(archive_path.string(), std::ios::binary);
+  if (!std::holds_alternative<std::vector<uint8_t>>(archive_data)) {
+    console_log(
+        logalter::LogLevel::WARNING,
+        fmt::format("failed reading archive {}", archive_path.string()));
+    return false;
+  }
+
+  const std::string actual_hash = Common::sha256_file(archive_path.string());
+  if (actual_hash.empty()) {
+    console_log(
+        logalter::LogLevel::WARNING,
+        fmt::format("failed hashing archive {}", archive_path.string()));
+    return false;
+  }
+
+  if (actual_hash != expected_hash) {
+    console_log(logalter::LogLevel::WARNING,
+                fmt::format("sha256 mismatch for {}", archive_path.string()));
+    return false;
+  }
+
+  return true;
+}
+
 inline bool Verify::verify_decompression(const std::string &path) {
   struct archive *a = archive_read_new();
   archive_read_support_filter_zstd(a);
@@ -70,7 +122,7 @@ inline bool Verify::verify_decompression(const std::string &path) {
 
   while ((status = archive_read_next_header(a, &entry)) == ARCHIVE_OK) {
     const char *entry_name = archive_entry_pathname(entry);
-    if (!Helper::safe_archive_path(entry_name)) {
+    if (!Common::safe_archive_path(entry_name)) {
       console_log(logalter::LogLevel::ERROR,
                   fmt::format("unsafe path '{}' in archive {}",
                               entry_name ? entry_name : "<null>", path));
@@ -101,56 +153,6 @@ inline bool Verify::verify_decompression(const std::string &path) {
   return reached_eof;
 }
 
-bool Verify::verify_sha256(const std::string &path,
-                           const std::string &app_name) {
-
-  const std::filesystem::path archive_path =
-      std::filesystem::path(path) / (app_name + ".tar.zst");
-  const std::filesystem::path sha_path =
-      std::filesystem::path(path) / ".sha" / (app_name + ".sha");
-
-  const auto sha_data = Helper::read_file(sha_path.string(), std::ios::in);
-  if (!std::holds_alternative<std::string>(sha_data)) {
-    console_log(
-        logalter::LogLevel::WARNING,
-        fmt::format("failed reading checksum file {}", sha_path.string()));
-    return false;
-  }
-
-  const std::string expected_hash =
-      Helper::trim(std::get<std::string>(sha_data));
-  if (!Helper::valid_hex64(expected_hash)) {
-    console_log(
-        logalter::LogLevel::WARNING,
-        fmt::format("invalid or empty sha256 in {}", sha_path.string()));
-    return false;
-  };
-
-  const auto archive_data =
-      Helper::read_file(archive_path.string(), std::ios::binary);
-  if (!std::holds_alternative<std::vector<uint8_t>>(archive_data)) {
-    console_log(
-        logalter::LogLevel::WARNING,
-        fmt::format("failed reading archive {}", archive_path.string()));
-    return false;
-  }
-
-  const std::string actual_hash = Helper::sha256_file(archive_path.string());
-  if (actual_hash.empty()) {
-    console_log(
-        logalter::LogLevel::WARNING,
-        fmt::format("failed hashing archive {}", archive_path.string()));
-    return false;
-  }
-
-  if (actual_hash != expected_hash) {
-    console_log(logalter::LogLevel::WARNING,
-                fmt::format("sha256 mismatch for {}", archive_path.string()));
-    return false;
-  }
-
-  return true;
-}
 bool Verify::verify(const std::string &path) {
   if (!std::filesystem::exists(path) || !std::filesystem::is_directory(path)) {
     console_log(logalter::LogLevel::ERROR,

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "helper.hh"
+#include "common.hh"
 #include "log.hh"
 #include <archive.h>
 #include <archive_entry.h>
@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fmt/base.h>
 #include <fmt/format.h>
+#include <fstream>
 #include <logger.hpp>
 #include <openssl/evp.h>
 #include <string>
@@ -16,27 +17,31 @@
 class Backup {
 
 private:
+  inline void check_archive(int status, const std::string &context,
+                            const char *a);
   inline int copy(const std::string &src, const std::string &dest);
-  inline int clean(const std::string &path);
-  inline int create_sha256(const std::string &path, const std::string &output);
   inline int archive(const std::string &output, const std::string &path,
                      int compression_level);
-  inline void check_archive(int status, const std::string &context,
-                            const char *a) {
-
-    std::string log_message = "";
-    if (status < ARCHIVE_OK) {
-      log_message = fmt::format("{} error: {}", context, a);
-      console_log(logalter::LogLevel::ERROR, log_message);
-      if (status < ARCHIVE_WARN) {
-        console_log(logalter::LogLevel::CRITICAL, "fatal libarchive error");
-      }
-    };
-  };
+  inline int clean(const std::string &path);
+  inline int create_sha256(const std::string &path, const std::string &output);
+  inline bool diff(const std::string path);
 
 public:
   inline int backup(const std::string &output, const std::string &category,
                     const std::pair<std::string, std::string> &app);
+};
+
+inline void Backup::check_archive(int status, const std::string &context,
+                                  const char *a) {
+
+  std::string log_message = "";
+  if (status < ARCHIVE_OK) {
+    log_message = fmt::format("{} error: {}", context, a);
+    console_log(logalter::LogLevel::ERROR, log_message);
+    if (status < ARCHIVE_WARN) {
+      console_log(logalter::LogLevel::CRITICAL, "fatal libarchive error");
+    }
+  };
 };
 
 int Backup::copy(const std::string &src, const std::string &dest) {
@@ -53,14 +58,14 @@ int Backup::copy(const std::string &src, const std::string &dest) {
 
   if (!std::filesystem::exists(src_path)) {
     std::string message = fmt::format("error copying files: {} does not exist",
-                                      Helper::shorten_path_tail(src));
+                                      Common::shorten_path_tail(src));
 
     console_log(logalter::LogLevel::ERROR, message);
     return EXIT_FAILURE;
   }
   if (!std::filesystem::exists(dest_path)) {
     std::string message = fmt::format("error copying files: {} does not exist",
-                                      Helper::shorten_path_tail(dest));
+                                      Common::shorten_path_tail(dest));
 
     console_log(logalter::LogLevel::ERROR, message);
     return EXIT_FAILURE;
@@ -79,12 +84,12 @@ int Backup::copy(const std::string &src, const std::string &dest) {
     if (ec) {
 
       std::string message = fmt::format(
-          "error copying {}: {}", Helper::shorten_path_tail(src), ec.message());
+          "error copying {}: {}", Common::shorten_path_tail(src), ec.message());
       console_log(logalter::LogLevel::ERROR, message);
       return EXIT_FAILURE;
     }
     log_message = fmt::format("file {} copied successfully",
-                              Helper::shorten_path_tail(src));
+                              Common::shorten_path_tail(src));
     console_log(logalter::LogLevel::INFO, log_message);
     return EXIT_SUCCESS;
   }
@@ -96,18 +101,18 @@ int Backup::copy(const std::string &src, const std::string &dest) {
                           ec);
     if (ec) {
       log_message = fmt::format("error copying {}: {}",
-                                Helper::shorten_path_tail(src), ec.message());
+                                Common::shorten_path_tail(src), ec.message());
       console_log(logalter::LogLevel::ERROR, log_message);
       return EXIT_FAILURE;
     }
     log_message = fmt::format("directory {} copied successfully",
-                              Helper::shorten_path_tail(src));
+                              Common::shorten_path_tail(src));
     console_log(logalter::LogLevel::INFO, log_message);
     return EXIT_SUCCESS;
   }
 
   log_message = fmt::format("error copying {}: unsupported file type",
-                            Helper::shorten_path_tail(src));
+                            Common::shorten_path_tail(src));
   console_log(logalter::LogLevel::ERROR, log_message);
   return EXIT_FAILURE;
 }
@@ -218,7 +223,7 @@ int Backup::create_sha256(const std::string &path, const std::string &output) {
   };
 
   std::filesystem::path new_path = output + "/.sha";
-  int ec = Helper::create_dir(new_path);
+  int ec = Common::create_dir(new_path);
 
   if (ec == EXIT_FAILURE) {
     log_message = fmt::format("error creating sha dir");
@@ -226,13 +231,13 @@ int Backup::create_sha256(const std::string &path, const std::string &output) {
     return EXIT_FAILURE;
   }
 
-  std::string sha256sum = Helper::sha256_file(path);
+  std::string sha256sum = Common::sha256_file(path);
 
   std::filesystem::path pp = path;
   std::string stem =
       new_path.string() + "/" + pp.stem().stem().string() + ".sha";
 
-  Helper::write_file(stem, sha256sum);
+  Common::write_file(stem, sha256sum);
 
   return EXIT_SUCCESS;
 }
@@ -240,15 +245,15 @@ int Backup::create_sha256(const std::string &path, const std::string &output) {
 int Backup::backup(const std::string &output, const std::string &category,
                    const std::pair<std::string, std::string> &app) {
 
-  Helper::create_dir(output);
-  std::string date = Helper::get_curr_date();
+  Common::create_dir(output);
+  std::string date = Common::get_curr_date();
   std::filesystem::path cat = std::filesystem::path(output) / category;
-  Helper::create_dir(cat.string());
+  Common::create_dir(cat.string());
   std::filesystem::path app_dir = cat / std::filesystem::path(app.first);
-  Helper::create_dir(app_dir);
+  Common::create_dir(app_dir);
   std::filesystem::path app_ = app_dir / (date + "-" + app.first);
-  Helper::create_dir(app_.string());
-  copy(Helper::home_path(app.second), app_.string());
+  Common::create_dir(app_.string());
+  copy(Common::home_path(app.second), app_.string());
   archive(app_.string() + ".tar.zst", app_.string());
   clean(app_.string());
 
