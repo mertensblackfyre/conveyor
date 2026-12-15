@@ -20,9 +20,10 @@ private:
     std::string backup_dir;
     int age;
     map_str target_map = {};
+    int dir_count;
   };
 
-  static inline Options settings = {"", 0, {}};
+  static inline Options settings = {"", 0, {}, 0};
 
   Config() = default;
   inline static int read_config();
@@ -50,6 +51,7 @@ inline int Config::read_config() {
         std::unordered_map<std::string, std::string> path_name;
         for (auto &&[key, val] : *app_tbl) {
           path_name.emplace(std::string(key.str()), val.value_or(""));
+          settings.dir_count++;
         }
         settings.target_map.emplace(std::string(app_name.str()),
                                     std::move(path_name));
