@@ -25,14 +25,64 @@ private:
       std::unordered_map<std::string,
                          std::unordered_map<std::string, std::string>>;
   const std::string path = "manifest.json";
-  nlohmann::json manifest_data = nlohmann::json::array();
+  static inline nlohmann::json manifest_data = nlohmann::json::array();
   static inline int human_readable(std::uintmax_t size);
 
 public:
   inline bool check_manifest(int dir_count);
+  inline bool repair_manifest(map_str dirs);
   inline bool create_manifest(map_str dirs);
   inline nlohmann::json read_manifest();
-  inline bool write_manifest();
+  inline bool write_manifest(nlohmann::json manifest_d = manifest_data);
+};
+
+inline bool Manifest::repair_manifest(map_str dirs) {
+  const auto data = Common::read_file(path, std::ios::in);
+
+  if (!std::holds_alternative<std::string>(data)) {
+    return nlohmann::json{};
+  };
+
+  std::string d = std::get<std::string>(data);
+  nlohmann::json j = nlohmann::json::parse(d);
+
+  std::unordered_map<std::string, Common::FileInfo> manifest_map;
+  std::unordered_map<std::string, Common::FileInfo> config_map;
+
+  for (const auto &object : j) {
+    Common::FileInfo f;
+    f.size = object["size"].get<decltype(f.size)>();
+    f.mtime = object["last"].get<decltype(f.mtime)>();
+    manifest_map.insert_or_assign(object["path"].get<std::string>(), f);
+  }
+
+  for (const auto &dd : dirs) {
+    for (const auto &d : dd.second) {
+      Common::FileInfo *f = Common::make_file_info(Common::home_path(d.second));
+      config_map.insert_or_assign(d.second, *f);
+      free(f);
+    }
+  }
+  if (manifest_map == config_map)
+    return true;
+
+  for (const auto &[k, v] : config_map) {
+    if (manifest_map.find(k) == manifest_map.end()) {
+      fmt::println("adding {} to manifest json", k);
+      manifest_map.emplace(k, v);
+    }
+  }
+  nlohmann::json arr = nlohmann::json::array();
+  for (const auto &[path, info] : manifest_map)
+    arr.push_back({{"path", path}, {"size", info.size}, {"last", info.mtime}});
+
+  bool err = write_manifest(arr);
+
+  if (!err) {
+    console_log(logalter::LogLevel::ERROR, "error reparing manifest.json");
+    return false;
+  }
+  return true;
 };
 
 inline int Manifest::human_readable(std::uintmax_t size) {
@@ -49,16 +99,6 @@ inline bool Manifest::check_manifest(int dir_count) {
     console_log(logalter::LogLevel::WARNING, "manifest.json does not exist");
     return false;
   }
-
-  nlohmann::json j = read_manifest();
-  int jj = j.size();
-  if (dir_count != jj) {
-    console_log(logalter::LogLevel::WARNING,
-                "manifest.json count is the same as the config. remaking "
-                "manifest.json");
-    return false;
-  }
-
   return true;
 };
 
@@ -94,9 +134,9 @@ inline nlohmann::json Manifest::read_manifest() {
   return j;
 };
 
-inline bool Manifest::write_manifest() {
+inline bool Manifest::write_manifest(nlohmann::json manifest_d) {
 
-  int ec = Common::write_file(path, manifest_data.dump());
+  int ec = Common::write_file(path, manifest_d.dump());
   if (ec == EXIT_FAILURE)
     return false;
 

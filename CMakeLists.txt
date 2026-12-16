@@ -26,7 +26,7 @@ target_link_libraries(conveyor PRIVATE
     tomlplusplus::tomlplusplus
     LibArchive::LibArchive
     OpenSSL::Crypto
-   nlohmann_json::nlohmann_json
+    nlohmann_json::nlohmann_json
 )
 
 target_compile_options(conveyor PRIVATE
@@ -34,8 +34,8 @@ target_compile_options(conveyor PRIVATE
     -Wextra
     -Wpedantic
     -fsanitize=address
-         -fno-omit-frame-pointer
-         -g
+    -fno-omit-frame-pointer
+    -g
 )
 
 target_link_options(conveyor PRIVATE

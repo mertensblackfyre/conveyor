@@ -42,6 +42,11 @@ public:
   struct FileInfo {
     std::uintmax_t size;
     std::int64_t mtime;
+    bool operator==(const FileInfo &other) const {
+      return size == other.size && mtime == other.mtime;
+    }
+
+    bool operator!=(const FileInfo &other) const { return !(*this == other); }
   };
 
   static inline Args handle_args(int argc, char *argv[]);
