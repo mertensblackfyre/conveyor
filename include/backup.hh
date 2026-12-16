@@ -10,6 +10,8 @@
 #include <fmt/format.h>
 #include <fstream>
 #include <logger.hpp>
+#include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
 #include <openssl/evp.h>
 #include <string>
 #include <utility>
@@ -29,6 +31,8 @@ private:
 public:
   inline int backup(const std::string &output, const std::string &category,
                     const std::pair<std::string, std::string> &app);
+
+  inline bool is_path_changed(const std::string &raw_path);
 };
 
 inline void Backup::check_archive(int status, const std::string &context,
@@ -43,6 +47,58 @@ inline void Backup::check_archive(int status, const std::string &context,
     }
   };
 };
+
+inline bool Backup::is_path_changed(const std::string &raw_path) {
+  const std::string &manifest_path = "manifest.json";
+  const std::string resolved = Common::home_path(raw_path);
+  Common::FileInfo *info = Common::make_file_info(resolved);
+  if (!info) {
+    console_log(logalter::LogLevel::WARNING,
+                fmt::format("skipping unreadable path {}", resolved));
+    return false;
+  }
+
+  Common::FileInfo current = *info;
+  free(info);
+
+  nlohmann::json entries = nlohmann::json::array();
+  bool found_in_manifest = false;
+  bool changed = true;
+
+  if (std::filesystem::exists(manifest_path)) {
+    const auto raw_data = Common::read_file(manifest_path, std::ios::in);
+    if (std::holds_alternative<std::string>(raw_data)) {
+      nlohmann::json parsed = nlohmann::json::parse(
+          std::get<std::string>(raw_data), nullptr, false);
+      if (!parsed.is_discarded() && parsed.is_array()) {
+        for (auto &item : parsed) {
+          if (!item.contains("path") || !item.contains("size") ||
+              !item.contains("last")) {
+            continue;
+          }
+          const std::string entry_path = item["path"].get<std::string>();
+          if (entry_path == resolved) {
+            found_in_manifest = true;
+            const auto old_size = item["size"].get<decltype(current.size)>();
+            const auto old_mtime = item["last"].get<decltype(current.mtime)>();
+            changed = (old_size != current.size || old_mtime != current.mtime);
+            item["size"] = current.size;
+            item["last"] = current.mtime;
+          }
+          entries.push_back(item);
+        }
+      }
+    }
+  }
+
+  if (!found_in_manifest) {
+    entries.push_back(
+        {{"path", resolved}, {"size", current.size}, {"last", current.mtime}});
+  }
+
+  Common::write_file(manifest_path, entries.dump(2));
+  return changed;
+}
 
 int Backup::copy(const std::string &src, const std::string &dest) {
 

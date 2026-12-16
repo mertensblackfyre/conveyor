@@ -26,10 +26,9 @@ private:
                          std::unordered_map<std::string, std::string>>;
   const std::string path = "manifest.json";
   static inline nlohmann::json manifest_data = nlohmann::json::array();
-  static inline int human_readable(std::uintmax_t size);
 
 public:
-  inline bool check_manifest(int dir_count);
+  inline bool check_manifest();
   inline bool repair_manifest(map_str dirs);
   inline bool create_manifest(map_str dirs);
   inline nlohmann::json read_manifest();
@@ -38,61 +37,93 @@ public:
 
 inline bool Manifest::repair_manifest(map_str dirs) {
   const auto data = Common::read_file(path, std::ios::in);
-
   if (!std::holds_alternative<std::string>(data)) {
-    return nlohmann::json{};
-  };
+    console_log(logalter::LogLevel::ERROR,
+                fmt::format("failed reading {}", path));
+    return false;
+  }
 
-  std::string d = std::get<std::string>(data);
-  nlohmann::json j = nlohmann::json::parse(d);
+  nlohmann::json j =
+      nlohmann::json::parse(std::get<std::string>(data), nullptr, false);
+  if (j.is_discarded() || !j.is_array()) {
+    console_log(logalter::LogLevel::ERROR,
+                fmt::format("corrupt or invalid JSON in {}", path));
+    return false;
+  }
 
   std::unordered_map<std::string, Common::FileInfo> manifest_map;
-  std::unordered_map<std::string, Common::FileInfo> config_map;
-
   for (const auto &object : j) {
-    Common::FileInfo f;
+    if (!object.contains("path") || !object.contains("size") ||
+        !object.contains("last")) {
+      continue;
+    }
+    Common::FileInfo f{};
     f.size = object["size"].get<decltype(f.size)>();
     f.mtime = object["last"].get<decltype(f.mtime)>();
     manifest_map.insert_or_assign(object["path"].get<std::string>(), f);
   }
 
-  for (const auto &dd : dirs) {
-    for (const auto &d : dd.second) {
-      Common::FileInfo *f = Common::make_file_info(Common::home_path(d.second));
-      config_map.insert_or_assign(d.second, *f);
+  std::unordered_map<std::string, Common::FileInfo> config_map;
+  for (const auto &category : dirs) {
+    for (const auto &target : category.second) {
+      const std::string resolved_path = Common::home_path(target.second);
+      Common::FileInfo *f = Common::make_file_info(resolved_path);
+      if (f == nullptr) {
+        console_log(logalter::LogLevel::WARNING,
+                    fmt::format("skipping unreadable path {}", resolved_path));
+        continue;
+      }
+      config_map.insert_or_assign(resolved_path, *f);
       free(f);
     }
   }
-  if (manifest_map == config_map)
-    return true;
 
-  for (const auto &[k, v] : config_map) {
-    if (manifest_map.find(k) == manifest_map.end()) {
-      fmt::println("adding {} to manifest json", k);
-      manifest_map.emplace(k, v);
+  bool changed = false;
+
+  for (auto it = manifest_map.begin(); it != manifest_map.end();) {
+    if (config_map.find(it->first) == config_map.end()) {
+      fmt::println("removing {} from manifest json", it->first);
+      it = manifest_map.erase(it);
+      changed = true;
+    } else {
+      ++it;
     }
   }
+
+  for (const auto &[target_path, info] : config_map) {
+    auto it = manifest_map.find(target_path);
+    if (it == manifest_map.end()) {
+      fmt::println("adding {} to manifest json", target_path);
+      manifest_map.emplace(target_path, info);
+      changed = true;
+    } else if (it->second.size != info.size || it->second.mtime != info.mtime) {
+      fmt::println("updating {} in manifest json", target_path);
+      it->second = info;
+      changed = true;
+    }
+  }
+
+  if (!changed) {
+    return true;
+  }
+
   nlohmann::json arr = nlohmann::json::array();
-  for (const auto &[path, info] : manifest_map)
-    arr.push_back({{"path", path}, {"size", info.size}, {"last", info.mtime}});
+  for (const auto &[entry_path, info] : manifest_map) {
+    arr.push_back(
+        {{"path", entry_path}, {"size", info.size}, {"last", info.mtime}});
+  }
 
-  bool err = write_manifest(arr);
-
-  if (!err) {
-    console_log(logalter::LogLevel::ERROR, "error reparing manifest.json");
+  if (!write_manifest(arr)) {
+    console_log(logalter::LogLevel::ERROR,
+                fmt::format("error repairing {}", path));
     return false;
   }
+
   return true;
-};
-
-inline int Manifest::human_readable(std::uintmax_t size) {
-  for (int i = 0; size >= 1024; size /= 1024, ++i) {
-  }
-
-  return static_cast<int>(size);
 }
 
-inline bool Manifest::check_manifest(int dir_count) {
+
+inline bool Manifest::check_manifest() {
 
   std::filesystem::path p = path;
   if (!std::filesystem::exists(p)) {

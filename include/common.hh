@@ -223,10 +223,12 @@ inline Common::FileInfo *Common::make_file_info(const std::string &path) {
   std::string p = Common::home_path(path);
   std::uintmax_t bytes = get_size(p);
 
-  for (int i = 0; bytes >= 1024; bytes /= 1024, ++i) {
+
+  while (bytes >= 1024) {
+    bytes /= 1024;
   }
 
-  int i = static_cast<int>(bytes);
+  // int i = static_cast<int>(bytes);
   const auto ftime = std::filesystem::last_write_time(p);
   const auto sys =
       std::chrono::time_point_cast<std::chrono::system_clock::duration>(

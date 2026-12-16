@@ -7,46 +7,63 @@
 #include <fmt/core.h>
 #include <logger.hpp>
 #include <string>
+#include <utility>
 
 int main(int argc, char *argv[]) {
-
   Config::set_instance("../config.toml");
   auto settings = Config::get_instance();
   auto dirs = settings.target_map;
   Common::Args a = Common::handle_args(argc, argv);
 
   Manifest m;
-
-  if (!m.check_manifest(settings.dir_count)) {
+  const bool had_manifest = m.check_manifest();
+  if (!had_manifest) {
     m.create_manifest(dirs);
     m.write_manifest();
-  } else {
-    m.repair_manifest(dirs);
-  };
+  }
 
   if (a.backup) {
     Backup backup;
     for (const auto &[cat, contents] : dirs) {
-      std::string cat_ = cat.c_str();
-      if (!contents.empty()) {
-        for (const auto &[app_name, path] : contents) {
-          std::pair<std::string, std::string> app_ = {app_name, path};
-          backup.backup(Common::home_path(settings.backup_dir), cat_, app_);
+      if (contents.empty()) {
+        continue;
+      }
+      for (const auto &[app_name, path] : contents) {
+        const std::string resolved_path = Common::home_path(path);
+
+        if (had_manifest && !backup.is_path_changed(resolved_path)) {
+          console_log(logalter::LogLevel::INFO,
+                      fmt::format("skipping unchanged target {}", app_name));
+          continue;
+        }
+
+        std::pair<std::string, std::string> app_ = {app_name, path};
+        backup.backup(Common::home_path(settings.backup_dir), cat, app_);
+      }
+    }
+
+    if (had_manifest) {
+      m.repair_manifest(dirs);
+    }
+  } else if (a.verify) {
+    Verify v;
+    bool all_verified = true;
+
+    for (const auto &[cat, contents] : dirs) {
+      if (contents.empty()) {
+        continue;
+      }
+      for (const auto &[app_name, path] : contents) {
+        const std::string target_verify_path =
+            Common::home_path(settings.backup_dir) + "/" + cat + "/" + app_name;
+        if (!v.verify(target_verify_path)) {
+          all_verified = false;
         }
       }
     }
-  } else if (a.verify) {
 
-    Verify v;
-    for (const auto &[cat, contents] : dirs) {
-      std::string cat_ = cat.c_str();
-      if (!contents.empty()) {
-        for (const auto &[app_name, path] : contents) {
-          std::pair<std::string, std::string> app_ = {app_name, path};
-          v.verify(Common::home_path(settings.backup_dir) + "/" + cat_ + "/" +
-                   app_.first);
-        }
-      }
+    if (!all_verified) {
+      return EXIT_FAILURE;
     }
   }
 
