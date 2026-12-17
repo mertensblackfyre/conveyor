@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common.hh"
 #include "log.hh"
 #include <cstdlib>
 #include <fmt/base.h>
@@ -13,13 +14,10 @@
 
 class Config {
 private:
-  using map_str =
-      std::unordered_map<std::string,
-                         std::unordered_map<std::string, std::string>>;
   struct Options {
     std::string backup_dir;
     int age;
-    map_str target_map = {};
+    Common::map_str target_map = {};
     int dir_count;
   };
 

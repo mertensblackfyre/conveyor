@@ -22,21 +22,28 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
 class Common {
 
 private:
-  static inline std::array<std::string_view, 6> valid_flags{
-      "--backup", "--upload", "--verify", "--prune", "--all", "--help"};
+  static inline std::array<std::string_view, 7> valid_flags{
+      "--backup", "--upload", "--verify", "--prune",
+      "--all",    "--help",   "--check"};
   static inline void print_usage(FILE *out = stdout);
 
 public:
   Common() = delete;
 
+  using map_str =
+      std::unordered_map<std::string,
+                         std::unordered_map<std::string, std::string>>;
+
   struct Args {
-    bool backup = false, upload = false, verify = false, prune = false;
+    bool backup = false, upload = false, verify = false, prune = false,
+         check = false;
   };
 
   struct FileInfo {
@@ -81,6 +88,7 @@ void Common::print_usage(FILE *out) {
              "  --upload    Upload archives to configured remote storage\n"
              "  --verify    Verify archive integrity using checksums\n"
              "  --prune     Remove old archives according to retention rules\n"
+             "  --check     Check which files had changed\n"
              "  --all       Run backup, verify, prune, and upload steps\n"
              "  --help      Display this usage message\n\n");
 }
@@ -125,6 +133,8 @@ Common::Args Common::handle_args(int argc, char *argv[]) {
       a.prune = true;
     if (arg == "--verify")
       a.verify = true;
+    if (arg == "--check")
+      a.check = true;
   }
 
   return a;
@@ -205,15 +215,25 @@ int Common::write_file(const std::string &path, const std::string &data,
 }
 
 inline std::uintmax_t Common::get_size(const std::string &path) {
-  if (std::filesystem::is_regular_file(path)) {
-    return std::filesystem::file_size(path);
+  std::error_code ec;
+  if (std::filesystem::is_regular_file(path, ec)) {
+    const auto sz = std::filesystem::file_size(path, ec);
+    return ec ? 0 : sz;
   }
 
   std::uintmax_t total = 0;
-  for (const auto &entry :
-       std::filesystem::recursive_directory_iterator(path)) {
-    if (entry.is_regular_file()) {
-      total += entry.file_size();
+  for (const auto &entry : std::filesystem::recursive_directory_iterator(
+           path, std::filesystem::directory_options::skip_permission_denied,
+           ec)) {
+    if (ec) {
+      break;
+    }
+    std::error_code entry_ec;
+    if (entry.is_regular_file(entry_ec) && !entry_ec) {
+      const auto sz = entry.file_size(entry_ec);
+      if (!entry_ec) {
+        total += sz;
+      }
     }
   }
   return total;
@@ -221,15 +241,22 @@ inline std::uintmax_t Common::get_size(const std::string &path) {
 
 inline Common::FileInfo *Common::make_file_info(const std::string &path) {
   std::string p = Common::home_path(path);
-  std::uintmax_t bytes = get_size(p);
+  std::error_code ec;
+  if (!std::filesystem::exists(p, ec) || ec) {
+    return nullptr;
+  }
 
+  const auto ftime = std::filesystem::last_write_time(p, ec);
+  if (ec) {
+    return nullptr;
+  }
+
+  std::uintmax_t bytes = get_size(p);
 
   while (bytes >= 1024) {
     bytes /= 1024;
   }
 
-  // int i = static_cast<int>(bytes);
-  const auto ftime = std::filesystem::last_write_time(p);
   const auto sys =
       std::chrono::time_point_cast<std::chrono::system_clock::duration>(
           ftime - decltype(ftime)::clock::now() +
@@ -239,6 +266,9 @@ inline Common::FileInfo *Common::make_file_info(const std::string &path) {
           .count();
 
   FileInfo *f = (FileInfo *)malloc(sizeof(FileInfo));
+  if (!f) {
+    return nullptr;
+  }
   f->size = bytes;
   f->mtime = mtime;
 

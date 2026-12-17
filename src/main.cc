@@ -10,61 +10,71 @@
 #include <utility>
 
 int main(int argc, char *argv[]) {
-  Config::set_instance("../config.toml");
-  auto settings = Config::get_instance();
-  auto dirs = settings.target_map;
   Common::Args a = Common::handle_args(argc, argv);
+  if (!a.backup && !a.verify && !a.check && !a.upload && !a.prune) {
+    return EXIT_SUCCESS;
+  }
 
-  Manifest m;
+  if (!Config::set_instance("../config.toml")) {
+    return EXIT_FAILURE;
+  }
+  const auto &settings = Config::get_instance();
+  const auto &dirs = settings.target_map;
+
+  const std::string backup_dir = Common::home_path(settings.backup_dir);
+  const std::string manifest_path = backup_dir + "/manifest.json";
+  Manifest m(manifest_path);
+
   const bool had_manifest = m.check_manifest();
   if (!had_manifest) {
     m.create_manifest(dirs);
     m.write_manifest();
   }
 
-  if (a.backup) {
-    Backup backup;
+  if (a.check) {
+    m.check_changes(dirs);
+  }
+
+  Backup backup;
+  Verify v;
+  bool all_verified = true;
+
+  if (a.backup || a.verify) {
     for (const auto &[cat, contents] : dirs) {
       if (contents.empty()) {
         continue;
       }
       for (const auto &[app_name, path] : contents) {
-        const std::string resolved_path = Common::home_path(path);
+        if (a.backup) {
+          const std::string resolved_path = Common::home_path(path);
 
-        if (had_manifest && !backup.is_path_changed(resolved_path)) {
-          console_log(logalter::LogLevel::INFO,
-                      fmt::format("skipping unchanged target {}", app_name));
-          continue;
+          if (had_manifest &&
+              !backup.is_path_changed(resolved_path, manifest_path)) {
+            console_log(logalter::LogLevel::INFO,
+                        fmt::format("skipping unchanged target {}", app_name));
+          } else {
+            std::pair<std::string, std::string> app_ = {app_name, path};
+            backup.backup(backup_dir, cat, app_);
+          }
         }
 
-        std::pair<std::string, std::string> app_ = {app_name, path};
-        backup.backup(Common::home_path(settings.backup_dir), cat, app_);
-      }
-    }
-
-    if (had_manifest) {
-      m.repair_manifest(dirs);
-    }
-  } else if (a.verify) {
-    Verify v;
-    bool all_verified = true;
-
-    for (const auto &[cat, contents] : dirs) {
-      if (contents.empty()) {
-        continue;
-      }
-      for (const auto &[app_name, path] : contents) {
-        const std::string target_verify_path =
-            Common::home_path(settings.backup_dir) + "/" + cat + "/" + app_name;
-        if (!v.verify(target_verify_path)) {
-          all_verified = false;
+        if (a.verify) {
+          const std::string target_verify_path =
+              backup_dir + "/" + cat + "/" + app_name;
+          if (!v.verify(target_verify_path)) {
+            all_verified = false;
+          }
         }
       }
     }
+  }
 
-    if (!all_verified) {
-      return EXIT_FAILURE;
-    }
+  if (a.backup && had_manifest) {
+    m.repair_manifest(dirs);
+  }
+
+  if (a.verify && !all_verified) {
+    return EXIT_FAILURE;
   }
 
   return EXIT_SUCCESS;
