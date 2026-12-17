@@ -1,6 +1,7 @@
 #include "../include/backup.hh"
 #include "../include/config.hh"
 #include "../include/manifest.hh"
+#include "../include/upload.hh"
 #include "../include/verify.hh"
 #include <cstdlib>
 #include <fmt/base.h>
@@ -37,14 +38,19 @@ int main(int argc, char *argv[]) {
 
   Backup backup;
   Verify v;
+  Upload u;
   bool all_verified = true;
+  bool all_uploaded = true;
 
-  if (a.backup || a.verify) {
+  if (a.backup || a.verify || a.upload) {
     for (const auto &[cat, contents] : dirs) {
       if (contents.empty()) {
         continue;
       }
       for (const auto &[app_name, path] : contents) {
+        const std::string target_dir =
+            backup_dir + "/" + cat + "/" + app_name;
+
         if (a.backup) {
           const std::string resolved_path = Common::home_path(path);
 
@@ -58,11 +64,17 @@ int main(int argc, char *argv[]) {
           }
         }
 
+        bool verified_ok = true;
         if (a.verify) {
-          const std::string target_verify_path =
-              backup_dir + "/" + cat + "/" + app_name;
-          if (!v.verify(target_verify_path)) {
+          if (!v.verify(target_dir)) {
             all_verified = false;
+            verified_ok = false;
+          }
+        }
+
+        if (a.upload && verified_ok) {
+          if (!u.upload(target_dir)) {
+            all_uploaded = false;
           }
         }
       }
@@ -73,7 +85,7 @@ int main(int argc, char *argv[]) {
     m.repair_manifest(dirs);
   }
 
-  if (a.verify && !all_verified) {
+  if ((a.verify && !all_verified) || (a.upload && !all_uploaded)) {
     return EXIT_FAILURE;
   }
 
