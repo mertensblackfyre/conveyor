@@ -1,7 +1,6 @@
 #include "../include/backup.hh"
 #include "../include/config.hh"
 #include "../include/manifest.hh"
-#include "../include/upload.hh"
 #include "../include/verify.hh"
 #include <cstdlib>
 #include <fmt/base.h>
@@ -38,7 +37,6 @@ int main(int argc, char *argv[]) {
 
   Backup backup;
   Verify v;
-  Upload u;
   bool all_verified = true;
   bool all_uploaded = true;
 
@@ -48,8 +46,7 @@ int main(int argc, char *argv[]) {
         continue;
       }
       for (const auto &[app_name, path] : contents) {
-        const std::string target_dir =
-            backup_dir + "/" + cat + "/" + app_name;
+        const std::string target_dir = backup_dir + "/" + cat + "/" + app_name;
 
         if (a.backup) {
           const std::string resolved_path = Common::home_path(path);
@@ -73,9 +70,9 @@ int main(int argc, char *argv[]) {
         }
 
         if (a.upload && verified_ok) {
-          if (!u.upload(target_dir)) {
-            all_uploaded = false;
-          }
+          // if (!u.upload(target_dir)) {
+          //  all_uploaded = false;
+          //  }
         }
       }
     }
