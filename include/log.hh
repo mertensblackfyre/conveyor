@@ -35,6 +35,7 @@ inline const char *short_path(const char *path) {
 inline void log_at(logalter::LogLevel level, const std::string &msg,
                    const char *file, int line, bool logfile = false) {
   const char *short_file = short_path(file);
+
   console_sink().log(msg, level, short_file, line);
   if (logfile) {
     file_sink().log(msg, level, short_file, line);
