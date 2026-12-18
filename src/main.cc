@@ -1,3 +1,4 @@
+#include "../include/args.hh"
 #include "../include/backup.hh"
 #include "../include/config.hh"
 #include "../include/manifest.hh"
@@ -10,14 +11,16 @@
 #include <utility>
 
 int main(int argc, char *argv[]) {
-  Common::Args a = Common::handle_args(argc, argv);
-  if (!a.backup && !a.verify && !a.check && !a.upload && !a.prune) {
-    return EXIT_SUCCESS;
-  }
 
-  if (!Config::set_instance("../config.toml")) {
+  Args::Options a = Args::handle_args(argc, argv);
+
+  if (!a.backup && !a.verify && !a.check && !a.upload && !a.prune)
+    return EXIT_SUCCESS;
+
+  if (!Config::set_instance("../config.toml"))
     return EXIT_FAILURE;
-  }
+
+
   const auto &settings = Config::get_instance();
   const auto &dirs = settings.target_map;
 
